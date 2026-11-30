@@ -1,4 +1,5 @@
 const { poolPromise, sql } = require("../../core/config/db");
+const { badReq, conflict } = require("../../core/utils/http-error");
 const ALLOWED_LAYOUT_CELL_TYPES = new Set(["lokasi", "aisle", "lift", "label"]);
 
 async function getBlokWarehouseMapping() {
@@ -42,7 +43,7 @@ async function getLokasiByBlok(blok) {
   const lokasiResult = await pool
     .request()
     .input("blok", sql.VarChar(100), blok).query(`
-      SELECT l.IdLokasi, l.Blok, l.[Description], l.Enable
+      SELECT l.IdLokasi, l.Blok, l.[Description], l.Enable, l.KodeLokasi
       FROM [dbo].[MstLokasi] l
       WHERE l.Blok = @blok
         AND ISNULL(l.Enable, 1) = 1
@@ -142,6 +143,7 @@ async function getLokasiByBlok(blok) {
       Blok: row.Blok,
       Description: row.Description,
       Enable: row.Enable,
+      KodeLokasi: row.KodeLokasi ?? null,
       JenisList: jenisList,
       TotalLabel: agg.TotalLabel,
       TotalQty: uom === "kg" ? 0 : agg.TotalQty,
@@ -521,24 +523,57 @@ async function createLokasi(blok, payload) {
   }
 }
 
+/** Rapikan KodeLokasi dari payload: undefined = tidak diubah, '' = kembali ke default. */
+function normalizeKodeLokasi(raw) {
+  if (raw === undefined) return undefined;
+  const kode = String(raw ?? "").trim().toUpperCase();
+  if (kode.length > 30) throw badReq("Kode lokasi maksimal 30 karakter");
+  return kode;
+}
+
 async function updateLokasi(blok, idLokasi, payload) {
   const pool = await poolPromise;
   const { JenisList, Description, Enable } = payload;
   const jenisEntries = Array.isArray(JenisList) ? JenisList : [];
+  const kodeLokasi = normalizeKodeLokasi(payload.KodeLokasi);
 
   const transaction = new sql.Transaction(pool);
   try {
     await transaction.begin();
 
+    if (kodeLokasi) {
+      const dup = await new sql.Request(transaction)
+        .input("kode", sql.VarChar(30), kodeLokasi)
+        .input("blok", sql.VarChar(100), blok)
+        .input("idLokasi", sql.Int, idLokasi).query(`
+          SELECT TOP 1 Blok, IdLokasi FROM [dbo].[MstLokasi] WITH (UPDLOCK, HOLDLOCK)
+          WHERE KodeLokasi = @kode AND NOT (Blok = @blok AND IdLokasi = @idLokasi);
+        `);
+      const other = dup.recordset?.[0];
+      if (other) {
+        throw conflict(
+          `Kode lokasi ${kodeLokasi} sudah dipakai lokasi ${other.Blok}-${other.IdLokasi}`,
+        );
+      }
+    }
+
+    // Field yang tidak dikirim tidak diubah (dulu Description ikut terhapus
+    // saat dialog Edit Lokasi hanya mengirim JenisList). KodeLokasi '' →
+    // NULL, lalu trigger mengisi lagi default Blok-IdLokasi.
     const result = await new sql.Request(transaction)
       .input("blok", sql.VarChar(100), blok)
       .input("idLokasi", sql.Int, idLokasi)
+      .input("setDesc", sql.Bit, Description !== undefined)
       .input("Description", sql.VarChar(sql.MAX), Description ?? null)
-      .input("Enable", sql.Bit, Enable ?? true).query(`
+      .input("setEnable", sql.Bit, Enable !== undefined && Enable !== null)
+      .input("Enable", sql.Bit, Enable ?? true)
+      .input("setKode", sql.Bit, kodeLokasi !== undefined)
+      .input("KodeLokasi", sql.VarChar(30), kodeLokasi || null).query(`
         UPDATE [dbo].[MstLokasi]
         SET
-          Description = @Description,
-          Enable      = @Enable
+          [Description] = CASE WHEN @setDesc = 1 THEN @Description ELSE [Description] END,
+          [Enable]      = CASE WHEN @setEnable = 1 THEN @Enable ELSE [Enable] END,
+          [KodeLokasi]  = CASE WHEN @setKode = 1 THEN @KodeLokasi ELSE [KodeLokasi] END
         WHERE Blok = @blok AND IdLokasi = @idLokasi;
       `);
 

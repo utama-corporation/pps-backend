@@ -307,7 +307,7 @@ async function updateLokasi(req, res) {
   const { username } = req;
   const blok = String(req.params.blok || "").trim();
   const idLokasi = parseInt(req.params.idLokasi, 10);
-  const { JenisList, Description, Enable } = req.body || {};
+  const { JenisList, Description, Enable, KodeLokasi } = req.body || {};
 
   console.log(
     "Updating lokasi | Username:",
@@ -351,6 +351,7 @@ async function updateLokasi(req, res) {
       JenisList: jenisEntries,
       Description,
       Enable,
+      KodeLokasi,
     });
 
     if (!updated) {
@@ -365,6 +366,9 @@ async function updateLokasi(req, res) {
       message: "Data lokasi berhasil diperbarui",
     });
   } catch (error) {
+    if (error.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     console.error("Error updating lokasi:", error);
     return res.status(500).json({
       success: false,
