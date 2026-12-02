@@ -559,7 +559,7 @@ async function updateLokasi(blok, idLokasi, payload) {
 
     // Field yang tidak dikirim tidak diubah (dulu Description ikut terhapus
     // saat dialog Edit Lokasi hanya mengirim JenisList). KodeLokasi '' →
-    // NULL, lalu trigger mengisi lagi default Blok-IdLokasi.
+    // NULL, lalu trigger mengisi lagi default Blok+IdLokasi.
     const result = await new sql.Request(transaction)
       .input("blok", sql.VarChar(100), blok)
       .input("idLokasi", sql.Int, idLokasi)

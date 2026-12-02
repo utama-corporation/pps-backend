@@ -90,7 +90,8 @@ exports.createBongkarSusunBroker = async (payload, ctx) => {
           h.Blok,
           h.IdLokasi,
           h.HasBeenPrinted,
-          SUM(d.Berat) AS TotalBerat
+          SUM(d.Berat) AS TotalBerat,
+          MAX(CASE WHEN d.IsPartial = 1 THEN 1 ELSE 0 END) AS HasPartial
         FROM dbo.Broker_h h WITH (UPDLOCK, HOLDLOCK)
         INNER JOIN dbo.Broker_d d WITH (UPDLOCK, HOLDLOCK)
           ON d.NoBroker = h.NoBroker AND d.DateUsage IS NULL
@@ -104,6 +105,10 @@ exports.createBongkarSusunBroker = async (payload, ctx) => {
           h.Density2, h.Density3, h.Moisture2, h.Moisture3, h.Blok, h.IdLokasi,
           h.HasBeenPrinted
       `);
+
+    if (inputDataRes.recordset.some((row) => row.HasPartial === 1)) {
+      throw conflict("Tidak dapat bongkar susun label yang sudah di partial");
+    }
 
     if (inputDataRes.recordset.length !== inputs.length)
       throw badReq(

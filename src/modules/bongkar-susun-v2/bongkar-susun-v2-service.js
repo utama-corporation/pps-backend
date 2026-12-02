@@ -1019,8 +1019,7 @@ exports.getDetail = async (noBongkarSusun) => {
         h.IdJenisPlastik      AS idJenis,
         mb.Nama               AS namaJenis,
         bi.NoSak              AS noSak,
-        d.Berat               AS beratSak,
-        d.IsPartial           AS isPartial
+        d.Berat               AS beratSak
       FROM BongkarSusunInputBroker bi
       INNER JOIN dbo.Broker_h h ON h.NoBroker = bi.NoBroker
       INNER JOIN dbo.MstBroker mb ON mb.IdBroker = h.IdJenisPlastik
@@ -1467,7 +1466,6 @@ bibj.NoBongkarSusun,
         mb.Nama               AS namaJenis,
         bo.NoSak              AS noSak,
         d.Berat               AS beratSak,
-        d.IsPartial           AS isPartial,
         ISNULL(CAST(h.HasBeenPrinted AS int), 0) AS printCount
       FROM BongkarSusunOutputBroker bo
       INNER JOIN dbo.Broker_h h ON h.NoBroker = bo.NoBroker
@@ -1478,15 +1476,6 @@ bibj.NoBongkarSusun,
       WHERE bo.NoBongkarSusun = @NoBongkarSusun
       ORDER BY bo.NoBroker, bo.NoSak
     `);
-
-  const brokerHasPartial = [
-    ...(inputsBrokerDetailRes.recordset || []),
-    ...(outputsBrokerDetailRes.recordset || []),
-  ].some((row) => row.isPartial === true || row.isPartial === 1);
-
-  if (brokerHasPartial) {
-    throw conflict("Tidak dapat bongkar susun label yang sudah di partial");
-  }
 
   // outputs â€” mixer
   const outputsMixerDetailRes = await pool
