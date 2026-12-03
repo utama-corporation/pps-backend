@@ -264,7 +264,7 @@ const HARIAN_SKIP = {
 
 // Seksi tambahan (selalu tampil walau kosong) untuk jenis tertentu.
 const HARIAN_EXTRA = {
-  "inject-bj": ["Sortir Reject Output", "Sortir Reject Input"],
+  "inject-bj": ["Sort Reject Output", "Sort Reject Input"],
 };
 
 // Jenis rekap yang memakai layout "Laporan Produksi Harian" ini.
@@ -285,7 +285,8 @@ const HARIAN_LABEL = {
 function tipeKey(value) {
   return String(value ?? "")
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/^sortirreject/, "sortreject"); // samakan dua ejaan DimType
 }
 
 function formatDateDMY(value) {

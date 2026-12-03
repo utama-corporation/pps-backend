@@ -32,7 +32,7 @@ exports.generateBahanPendukungLabel = async (noRetur, idItem, ctx) => {
     const headerRes = await new sql.Request(tx)
       .input("No", sql.VarChar(50), noRetur)
       .query(
-        `SELECT StatusRetur FROM dbo.BJReturV3_h WITH (UPDLOCK, HOLDLOCK) WHERE NoRetur=@No`,
+        `SELECT StatusRetur, Tanggal FROM dbo.BJReturV3_h WITH (UPDLOCK, HOLDLOCK) WHERE NoRetur=@No`,
       );
     const header = headerRes.recordset[0];
     if (!header) throw notFound(`NoRetur ${noRetur} tidak ditemukan`);
@@ -56,6 +56,9 @@ exports.generateBahanPendukungLabel = async (noRetur, idItem, ctx) => {
     if (item.KodeKategori !== "bahanpendukung") {
       throw badReq("Item bukan kategori bahanpendukung");
     }
+
+    const labelDate = header.Tanggal;
+    const nowDateTime = new Date();
 
     const genCode = () =>
       generateNextCode(tx, {
@@ -83,7 +86,8 @@ exports.generateBahanPendukungLabel = async (noRetur, idItem, ctx) => {
         Keterangan: `Retur ${noRetur}`,
         CreateBy: actorUsername || null,
       },
-      nowDateTime: new Date(),
+        createdAt: labelDate,
+        nowDateTime,
     });
 
     await new sql.Request(tx)

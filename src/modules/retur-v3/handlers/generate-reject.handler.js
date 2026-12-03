@@ -36,7 +36,7 @@ exports.generateRejectLabel = async (noRetur, idItem, body, ctx) => {
     const headerRes = await new sql.Request(tx)
       .input("No", sql.VarChar(50), noRetur)
       .query(
-        `SELECT StatusRetur FROM dbo.BJReturV3_h WITH (UPDLOCK, HOLDLOCK) WHERE NoRetur=@No`,
+      `SELECT StatusRetur, Tanggal FROM dbo.BJReturV3_h WITH (UPDLOCK, HOLDLOCK) WHERE NoRetur=@No`,
       );
     const header = headerRes.recordset[0];
     if (!header) throw notFound(`NoRetur ${noRetur} tidak ditemukan`);
@@ -68,7 +68,11 @@ exports.generateRejectLabel = async (noRetur, idItem, body, ctx) => {
       throw badReq(`idReject ${idReject} tidak ditemukan`);
     }
 
-    const nowDate = new Date();
+    // Tanggal label reject mengikuti tanggal dokumen retur, bukan tanggal
+    // saat operator menekan tombol generate. DateTimeCreate tetap memakai
+    // waktu aktual untuk audit kapan label dibuat.
+    const labelDate = header.Tanggal;
+    const nowDateTime = new Date();
 
     const genReject = () =>
       generateNextCode(tx, {
@@ -95,13 +99,13 @@ exports.generateRejectLabel = async (noRetur, idItem, body, ctx) => {
     await new sql.Request(tx)
       .input("NoReject", sql.VarChar(50), newNoReject)
       .input("IdReject", sql.Int, idReject)
-      .input("DateCreate", sql.Date, nowDate)
+      .input("DateCreate", sql.Date, labelDate)
       .input("DateUsage", sql.Date, null)
       .input("IdWarehouse", sql.Int, null)
       .input("Berat", sql.Decimal(18, 3), berat)
       .input("Jam", sql.VarChar(20), null)
       .input("CreateBy", sql.VarChar(50), actorUsername)
-      .input("DateTimeCreate", sql.DateTime, nowDate)
+      .input("DateTimeCreate", sql.DateTime, nowDateTime)
       .input("IsPartial", sql.Bit, 0)
       .input("Blok", sql.VarChar(50), null)
       .input("IdLokasi", sql.Int, null).query(`

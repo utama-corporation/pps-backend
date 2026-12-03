@@ -25,7 +25,7 @@ exports.generateBarangJadiLabel = async (noRetur, idItem, ctx) => {
     const headerRes = await new sql.Request(tx)
       .input("No", sql.VarChar(50), noRetur)
       .query(
-        `SELECT StatusRetur FROM dbo.BJReturV3_h WITH (UPDLOCK, HOLDLOCK) WHERE NoRetur=@No`,
+        `SELECT StatusRetur, Tanggal FROM dbo.BJReturV3_h WITH (UPDLOCK, HOLDLOCK) WHERE NoRetur=@No`,
       );
     const header = headerRes.recordset[0];
     if (!header) throw notFound(`NoRetur ${noRetur} tidak ditemukan`);
@@ -53,7 +53,8 @@ exports.generateBarangJadiLabel = async (noRetur, idItem, ctx) => {
       throw badReq("Item bukan KategoriInput BAGUS");
     }
 
-    const nowDate = new Date();
+    const labelDate = header.Tanggal;
+    const nowDateTime = new Date();
 
     const genBj = () =>
       generateNextCode(tx, {
@@ -79,7 +80,7 @@ exports.generateBarangJadiLabel = async (noRetur, idItem, ctx) => {
 
     await new sql.Request(tx)
       .input("NoBJ", sql.VarChar(50), newNoBJ)
-      .input("DateCreate", sql.Date, nowDate)
+      .input("DateCreate", sql.Date, labelDate)
       .input("Jam", sql.VarChar(20), null)
       .input("Pcs", sql.Int, Math.trunc(Number(item.Pcs)))
       .input("IdBJ", sql.Int, Number(item.IdJenis))
@@ -88,7 +89,7 @@ exports.generateBarangJadiLabel = async (noRetur, idItem, ctx) => {
       .input("DateUsage", sql.Date, null)
       .input("IdWarehouse", sql.Int, null)
       .input("CreateBy", sql.VarChar(50), actorUsername)
-      .input("DateTimeCreate", sql.DateTime, nowDate)
+      .input("DateTimeCreate", sql.DateTime, nowDateTime)
       .input("Blok", sql.VarChar(50), null)
       .input("IdLokasi", sql.Int, null).query(`
         INSERT INTO dbo.BarangJadi (
