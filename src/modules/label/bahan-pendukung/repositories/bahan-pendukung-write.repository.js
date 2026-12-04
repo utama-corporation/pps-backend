@@ -9,7 +9,7 @@ const { sql } = require("../../../../core/config/db");
 
 exports.insertBahanPendukungHeader = async (
   tx,
-  { noBahanPendukung, header, nowDateTime, createdAt = nowDateTime },
+  { noBahanPendukung, header, nowDateTime },
 ) => {
   await new sql.Request(tx)
     .input("NoBahanPendukung", sql.VarChar(50), noBahanPendukung)
@@ -20,7 +20,7 @@ exports.insertBahanPendukungHeader = async (
     .input("Keterangan", sql.NVarChar(200), header.Keterangan ?? null)
     .input("IsPartial", sql.Bit, header.IsPartial ?? 0)
     .input("CreateBy", sql.VarChar(100), header.CreateBy)
-    .input("CreatedAt", sql.DateTime, createdAt)
+    .input("CreatedAt", sql.DateTime, nowDateTime)
     .input("Blok", sql.VarChar(50), header.Blok ?? null)
     .input("IdLokasi", sql.Int, header.IdLokasi ?? null).query(`
       INSERT INTO dbo.BahanPendukung (

@@ -26,7 +26,7 @@ exports.generateFurnitureWipLabel = async (noRetur, idItem, ctx) => {
     const headerRes = await new sql.Request(tx)
       .input("No", sql.VarChar(50), noRetur)
       .query(
-        `SELECT StatusRetur, Tanggal FROM dbo.BJReturV3_h WITH (UPDLOCK, HOLDLOCK) WHERE NoRetur=@No`,
+        `SELECT StatusRetur FROM dbo.BJReturV3_h WITH (UPDLOCK, HOLDLOCK) WHERE NoRetur=@No`,
       );
     const header = headerRes.recordset[0];
     if (!header) throw notFound(`NoRetur ${noRetur} tidak ditemukan`);
@@ -54,8 +54,7 @@ exports.generateFurnitureWipLabel = async (noRetur, idItem, ctx) => {
       throw badReq("Item bukan KategoriInput BAGUS");
     }
 
-    const labelDate = header.Tanggal;
-    const nowDateTime = new Date();
+    const nowDate = new Date();
 
     const genFw = () =>
       generateNextCode(tx, {
@@ -85,7 +84,7 @@ exports.generateFurnitureWipLabel = async (noRetur, idItem, ctx) => {
 
     await new sql.Request(tx)
       .input("NoFurnitureWIP", sql.VarChar(50), newNoFurnitureWIP)
-      .input("DateCreate", sql.Date, labelDate)
+      .input("DateCreate", sql.Date, nowDate)
       .input("Jam", sql.VarChar(20), null)
       .input("Pcs", sql.Decimal(18, 3), Number(item.Pcs))
       .input("IDFurnitureWIP", sql.Int, Number(item.IdJenis))
@@ -94,7 +93,7 @@ exports.generateFurnitureWipLabel = async (noRetur, idItem, ctx) => {
       .input("IdWarehouse", sql.Int, null)
       .input("IdWarna", sql.Int, null)
       .input("CreateBy", sql.VarChar(50), actorUsername)
-      .input("DateTimeCreate", sql.DateTime, nowDateTime)
+      .input("DateTimeCreate", sql.DateTime, nowDate)
       .input("Blok", sql.VarChar(50), null)
       .input("IdLokasi", sql.Int, null).query(`
         INSERT INTO dbo.FurnitureWIP (
