@@ -1,5 +1,16 @@
 const { poolPromise, sql } = require('../../core/config/db');
 const { badReq, notFound, conflict } = require('../../core/utils/http-error');
+const {
+  normalizeKodeLokasi,
+  normalizeIdLokasiInduk,
+  assertKodeLokasiFree,
+  assertIndukValid,
+  countSublokasi,
+} = require('../mapping/lokasi-rules');
+
+// Kolom lokasi yang dikembalikan API master (KodeLokasi & induk = sublokasi).
+const LOKASI_COLS = `IdLokasi, Blok, ISNULL(Description, '') AS Description, ISNULL(Enable, 0) AS Enable,
+  ISNULL(KodeLokasi, '') AS KodeLokasi, IdLokasiInduk`;
 
 const SAFE_NAME_RE = /^[A-Za-z0-9_]+$/;
 
@@ -51,6 +62,13 @@ function normalizeDescription(raw) {
 function parseIdParam(raw, message = 'Parameter tidak valid') {
   const id = parseInt(String(raw ?? ''), 10);
   if (!Number.isFinite(id) || id <= 0) throw badReq(message);
+  return id;
+}
+
+// IdLokasi 0 dipakai di data (mis. A0), jadi ID lokasi boleh 0.
+function parseIdLokasiParam(raw, message = 'ID lokasi tidak valid') {
+  const id = parseInt(String(raw ?? ''), 10);
+  if (!Number.isFinite(id) || id < 0) throw badReq(message);
   return id;
 }
 
@@ -206,7 +224,9 @@ async function listLokasi(blok = '') {
       A.IdLokasi,
       A.Blok,
       ISNULL(A.Description, '') AS Description,
-      ISNULL(A.Enable, 0) AS Enable
+      ISNULL(A.Enable, 0) AS Enable,
+      ISNULL(A.KodeLokasi, '') AS KodeLokasi,
+      A.IdLokasiInduk
     FROM MstLokasi A
     WHERE (@Blok = '' OR A.Blok = @Blok)
     ORDER BY A.IdLokasi
@@ -221,7 +241,7 @@ async function getLokasi(blok, idLokasi) {
     .input('Blok', sql.VarChar(3), blok)
     .input('IdLokasi', sql.Int, idLokasi)
     .query(
-      `SELECT IdLokasi, Blok, ISNULL(Description, '') AS Description, ISNULL(Enable, 0) AS Enable FROM MstLokasi WHERE Blok = @Blok AND IdLokasi = @IdLokasi`,
+      `SELECT ${LOKASI_COLS} FROM MstLokasi WHERE Blok = @Blok AND IdLokasi = @IdLokasi`,
     );
   return result.recordset[0] || null;
 }
@@ -237,10 +257,12 @@ async function nextIdLokasi(blok) {
   return result.recordset[0].nextId;
 }
 
-async function createLokasi({ blok, description, enable }) {
+async function createLokasi({ blok, description, enable, kodeLokasi, idLokasiInduk }) {
   const code = normalizeBlok(blok);
   const desc = normalizeDescription(description);
   const enableFlag = enable === undefined || enable === null ? 1 : enable ? 1 : 0;
+  const kode = normalizeKodeLokasi(kodeLokasi);
+  const idInduk = normalizeIdLokasiInduk(idLokasiInduk);
 
   if (!(await getBlok(code))) throw badReq('Pilih blok terlebih dahulu.');
 
@@ -262,13 +284,19 @@ async function createLokasi({ blok, description, enable }) {
       throw conflict('ID lokasi sudah ada di blok ini.');
     }
 
+    if (kode) await assertKodeLokasiFree(tx, code, idLokasi, kode);
+    if (idInduk != null) await assertIndukValid(tx, code, idLokasi, idInduk);
+
+    // KodeLokasi kosong → NULL, trigger mengisi default Blok+IdLokasi.
     await new sql.Request(tx)
       .input('IdLokasi', sql.Int, idLokasi)
       .input('Blok', sql.VarChar(3), code)
       .input('Description', sql.VarChar(150), desc)
-      .input('Enable', sql.Bit, enableFlag).query(`
-        INSERT INTO MstLokasi (IdLokasi, Blok, Description, Enable)
-        VALUES (@IdLokasi, @Blok, @Description, @Enable)
+      .input('Enable', sql.Bit, enableFlag)
+      .input('KodeLokasi', sql.VarChar(30), kode || null)
+      .input('IdLokasiInduk', sql.Int, idInduk ?? null).query(`
+        INSERT INTO MstLokasi (IdLokasi, Blok, Description, Enable, KodeLokasi, IdLokasiInduk)
+        VALUES (@IdLokasi, @Blok, @Description, @Enable, @KodeLokasi, @IdLokasiInduk)
       `);
 
     return getLokasiFromTx(tx, code, idLokasi);
@@ -280,44 +308,67 @@ async function getLokasiFromTx(tx, blok, idLokasi) {
     .input('Blok', sql.VarChar(3), blok)
     .input('IdLokasi', sql.Int, idLokasi)
     .query(
-      `SELECT IdLokasi, Blok, ISNULL(Description, '') AS Description, ISNULL(Enable, 0) AS Enable FROM MstLokasi WHERE Blok = @Blok AND IdLokasi = @IdLokasi`,
+      `SELECT ${LOKASI_COLS} FROM MstLokasi WHERE Blok = @Blok AND IdLokasi = @IdLokasi`,
     );
   return result.recordset[0] || null;
 }
 
-async function updateLokasi(blokRaw, idLokasiRaw, { description, enable }) {
+async function updateLokasi(
+  blokRaw,
+  idLokasiRaw,
+  { description, enable, kodeLokasi, idLokasiInduk },
+) {
   const blok = normalizeBlok(blokRaw);
-  const idLokasi = parseIdParam(idLokasiRaw, 'ID lokasi tidak valid');
+  const idLokasi = parseIdLokasiParam(idLokasiRaw);
   const desc = normalizeDescription(description);
   const enableFlag = enable === undefined || enable === null ? 1 : enable ? 1 : 0;
+  // undefined = tidak diubah (mis. program web lama yang belum mengirim field ini).
+  const kode = normalizeKodeLokasi(kodeLokasi);
+  const idInduk = normalizeIdLokasiInduk(idLokasiInduk);
 
   if (!(await getLokasi(blok, idLokasi))) {
     throw notFound('Lokasi tidak ditemukan');
   }
 
-  const pool = await poolPromise;
-  await pool
-    .request()
-    .input('IdLokasi', sql.Int, idLokasi)
-    .input('Blok', sql.VarChar(3), blok)
-    .input('Description', sql.VarChar(150), desc)
-    .input('Enable', sql.Bit, enableFlag).query(`
-      UPDATE MstLokasi
-      SET Description = @Description, Enable = @Enable
-      WHERE Blok = @Blok AND IdLokasi = @IdLokasi
-    `);
+  return withTransaction(async (tx) => {
+    if (kode) await assertKodeLokasiFree(tx, blok, idLokasi, kode);
+    if (idInduk != null) await assertIndukValid(tx, blok, idLokasi, idInduk);
 
-  return getLokasi(blok, idLokasi);
+    await new sql.Request(tx)
+      .input('IdLokasi', sql.Int, idLokasi)
+      .input('Blok', sql.VarChar(3), blok)
+      .input('Description', sql.VarChar(150), desc)
+      .input('Enable', sql.Bit, enableFlag)
+      .input('setKode', sql.Bit, kode !== undefined)
+      .input('KodeLokasi', sql.VarChar(30), kode || null)
+      .input('setInduk', sql.Bit, idInduk !== undefined)
+      .input('IdLokasiInduk', sql.Int, idInduk ?? null).query(`
+        UPDATE MstLokasi
+        SET Description = @Description, Enable = @Enable,
+          KodeLokasi = CASE WHEN @setKode = 1 THEN @KodeLokasi ELSE KodeLokasi END,
+          IdLokasiInduk = CASE WHEN @setInduk = 1 THEN @IdLokasiInduk ELSE IdLokasiInduk END
+        WHERE Blok = @Blok AND IdLokasi = @IdLokasi
+      `);
+
+    return getLokasiFromTx(tx, blok, idLokasi);
+  });
 }
 
 async function removeLokasi(blokRaw, idLokasiRaw) {
   const blok = normalizeBlok(blokRaw);
-  const idLokasi = parseIdParam(idLokasiRaw, 'ID lokasi tidak valid');
+  const idLokasi = parseIdLokasiParam(idLokasiRaw);
   if (!(await getLokasi(blok, idLokasi))) {
     throw notFound('Lokasi tidak ditemukan');
   }
 
   await withTransaction(async (tx) => {
+    // Induk yang masih punya sublokasi tidak boleh dihapus (sublokasi jadi yatim).
+    const jumlahSub = await countSublokasi(tx, blok, idLokasi);
+    if (jumlahSub > 0) {
+      throw conflict(
+        `Lokasi ini masih induk dari ${jumlahSub} sublokasi. Lepas atau pindahkan sublokasinya dulu.`,
+      );
+    }
     await new sql.Request(tx)
       .input('Blok', sql.VarChar(3), blok)
       .input('IdLokasi', sql.Int, idLokasi)
@@ -426,7 +477,7 @@ async function resolveNamaJenis(idKategori, idJenis) {
 
 async function listLokasiJenis(blokRaw, idLokasiRaw) {
   const blok = normalizeBlok(blokRaw);
-  const idLokasi = parseIdParam(idLokasiRaw, 'ID lokasi tidak valid');
+  const idLokasi = parseIdLokasiParam(idLokasiRaw);
 
   const pool = await poolPromise;
   const rows = (
@@ -467,7 +518,7 @@ async function listLokasiJenis(blokRaw, idLokasiRaw) {
 
 async function addLokasiJenis({ blok, idLokasi, idKategori, idJenis }) {
   const code = normalizeBlok(blok);
-  const lokasiId = parseIdParam(idLokasi, 'Pilih lokasi terlebih dahulu.');
+  const lokasiId = parseIdLokasiParam(idLokasi, 'Pilih lokasi terlebih dahulu.');
   const kategoriId = parseIdParam(idKategori, 'Pilih kategori terlebih dahulu.');
   const jenisId = parseIdParam(idJenis, 'Pilih jenis terlebih dahulu.');
 
@@ -507,7 +558,7 @@ async function addLokasiJenis({ blok, idLokasi, idKategori, idJenis }) {
 
 async function removeLokasiJenis(blokRaw, idLokasiRaw, idKategoriRaw, idJenisRaw) {
   const blok = normalizeBlok(blokRaw);
-  const idLokasi = parseIdParam(idLokasiRaw, 'ID lokasi tidak valid');
+  const idLokasi = parseIdLokasiParam(idLokasiRaw);
   const idKategori = parseIdParam(idKategoriRaw, 'Kategori tidak valid');
   const idJenis = parseIdParam(idJenisRaw, 'Jenis tidak valid');
 

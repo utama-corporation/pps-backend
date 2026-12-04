@@ -115,6 +115,8 @@ async function createLokasi(req, res) {
       blok: req.body?.blok,
       description: req.body?.description,
       enable: req.body?.enable,
+      kodeLokasi: req.body?.kodeLokasi,
+      idLokasiInduk: req.body?.idLokasiInduk,
     });
     return res
       .status(201)
@@ -129,7 +131,12 @@ async function updateLokasi(req, res) {
     const data = await service.updateLokasi(
       req.params.blok,
       req.params.idLokasi,
-      { description: req.body?.description, enable: req.body?.enable },
+      {
+        description: req.body?.description,
+        enable: req.body?.enable,
+        kodeLokasi: req.body?.kodeLokasi,
+        idLokasiInduk: req.body?.idLokasiInduk,
+      },
     );
     return res
       .status(200)

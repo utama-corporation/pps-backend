@@ -228,7 +228,8 @@ async function saveLayoutByBlok(req, res) {
 async function createLokasi(req, res) {
   const { username } = req;
   const blok = String(req.params.blok || "").trim();
-  const { IdLokasi, JenisList, Description, Enable } = req.body || {};
+  const { IdLokasi, JenisList, Description, Enable, KodeLokasi, IdLokasiInduk } =
+    req.body || {};
 
   console.log(
     "Creating lokasi | Username:",
@@ -280,6 +281,8 @@ async function createLokasi(req, res) {
       JenisList: jenisEntries,
       Description,
       Enable,
+      KodeLokasi,
+      IdLokasiInduk,
     });
 
     if (!created) {
@@ -294,6 +297,9 @@ async function createLokasi(req, res) {
       message: "Data lokasi berhasil ditambahkan",
     });
   } catch (error) {
+    if (error.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     console.error("Error creating lokasi:", error);
     return res.status(500).json({
       success: false,
@@ -307,7 +313,8 @@ async function updateLokasi(req, res) {
   const { username } = req;
   const blok = String(req.params.blok || "").trim();
   const idLokasi = parseInt(req.params.idLokasi, 10);
-  const { JenisList, Description, Enable, KodeLokasi } = req.body || {};
+  const { JenisList, Description, Enable, KodeLokasi, IdLokasiInduk } =
+    req.body || {};
 
   console.log(
     "Updating lokasi | Username:",
@@ -352,6 +359,7 @@ async function updateLokasi(req, res) {
       Description,
       Enable,
       KodeLokasi,
+      IdLokasiInduk,
     });
 
     if (!updated) {
