@@ -228,8 +228,10 @@ async function saveLayoutByBlok(req, res) {
 async function createLokasi(req, res) {
   const { username } = req;
   const blok = String(req.params.blok || "").trim();
-  const { IdLokasi, JenisList, Description, Enable, KodeLokasi, IdLokasiInduk } =
-    req.body || {};
+  const {
+    IdLokasi, JenisList, Description, Enable, KodeLokasi, IdLokasiInduk,
+    KapasitasSatuan, KapasitasMaks,
+  } = req.body || {};
 
   console.log(
     "Creating lokasi | Username:",
@@ -283,6 +285,8 @@ async function createLokasi(req, res) {
       Enable,
       KodeLokasi,
       IdLokasiInduk,
+      KapasitasSatuan,
+      KapasitasMaks,
     });
 
     if (!created) {
@@ -313,8 +317,10 @@ async function updateLokasi(req, res) {
   const { username } = req;
   const blok = String(req.params.blok || "").trim();
   const idLokasi = parseInt(req.params.idLokasi, 10);
-  const { JenisList, Description, Enable, KodeLokasi, IdLokasiInduk } =
-    req.body || {};
+  const {
+    JenisList, Description, Enable, KodeLokasi, IdLokasiInduk,
+    KapasitasSatuan, KapasitasMaks,
+  } = req.body || {};
 
   console.log(
     "Updating lokasi | Username:",
@@ -360,6 +366,8 @@ async function updateLokasi(req, res) {
       Enable,
       KodeLokasi,
       IdLokasiInduk,
+      KapasitasSatuan,
+      KapasitasMaks,
     });
 
     if (!updated) {
