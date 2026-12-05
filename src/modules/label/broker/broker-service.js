@@ -15,6 +15,10 @@ const {
   generateNextCode,
 } = require("../../../core/utils/sequence-code-helper");
 const { badReq, conflict } = require("../../../core/utils/http-error");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 const { normalizeDecimalField } = require("../../../core/utils/number-utils");
 const {
   assertBrokerProductionOutputWeightWithinInput,
@@ -446,6 +450,11 @@ exports.createBrokerCascade = async (payload) => {
 
   try {
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    // Barang discontinue tidak boleh dibuatkan label baru (bongkar-susun boleh)
+    if (!NoBongkarSusun) {
+      await assertNotDiscontinued(tx, "broker", header.IdJenisPlastik);
+    }
 
     // =====================================================
     // [AUDIT CTX] Set actor_id + request_id untuk trigger audit
@@ -925,6 +934,21 @@ exports.updateBrokerCascade = async (payload) => {
     }
 
     // 1) Update header (partial/dynamic)
+    await assertLabelEditAllowed(tx, "broker", {
+      headerTable: "Broker_h",
+      keyCol: "NoBroker",
+      key: NoBroker,
+      itemCol: "IdJenisPlastik",
+      newItemId: header.IdJenisPlastik,
+      qty: {
+        table: "Broker_d",
+        column: "Berat",
+        filter: "DateUsage IS NULL",
+        newCount: normalizedDetails?.length,
+        newTotal: normalizedDetails?.reduce((a, d) => a + (Number(d.Berat) || 0), 0),
+      },
+    });
+
     const setParts = [];
     const reqHeader = new sql.Request(tx).input(
       "NoBroker",

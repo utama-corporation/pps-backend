@@ -10,7 +10,8 @@ async function getAllActive() {
       IdGilingan,
       NamaGilingan,
       SaldoAwal,
-      Enable
+      Enable,
+      IsDiscontinue
     FROM [dbo].[MstGilingan]
     WHERE Enable = 1
     ORDER BY NamaGilingan ASC;

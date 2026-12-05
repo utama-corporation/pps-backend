@@ -14,6 +14,7 @@ async function getAllActive() {
       TglSaldoAwal,
       IdUOM,
       Enable,
+      IsDiscontinue,
       IdTypeFurnitureWIP,
       IdFurnitureCategory,
       PcsPerLabel,

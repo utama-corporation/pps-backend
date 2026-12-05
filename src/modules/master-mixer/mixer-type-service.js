@@ -9,7 +9,8 @@ async function getAllActive() {
     SELECT 
       IdMixer,
       Jenis,
-      Enable
+      Enable,
+      IsDiscontinue
     FROM [dbo].[MstMixer]
     WHERE Enable = 1
     ORDER BY Jenis ASC;

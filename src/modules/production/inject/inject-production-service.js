@@ -18,6 +18,7 @@ const {
   conflict,
   notFound,
 } = require("../../../core/utils/http-error");
+const { assertNotDiscontinued } = require("../../../core/utils/discontinue-guard");
 const {
   getFormulaInputsByCategory,
   normalizeOutputs,
@@ -2109,6 +2110,8 @@ async function createInjectFurnitureWipLabel(
     idWarehouse,
   },
 ) {
+  await assertNotDiscontinued(tx, "cabinet-wip", idFurnitureWIP);
+
   const noFurnitureWIP = await generateUniqueCode(tx, {
     tableName: "dbo.FurnitureWIP",
     columnName: "NoFurnitureWIP",
@@ -2162,6 +2165,8 @@ async function createInjectBarangJadiLabel(
     idWarehouse,
   },
 ) {
+  await assertNotDiscontinued(tx, "barang-jadi", idBJ);
+
   const noBJ = await generateUniqueCode(tx, {
     tableName: "dbo.BarangJadi",
     columnName: "NoBJ",
@@ -2213,6 +2218,8 @@ async function createInjectBonggolanLabel(
     idWarehouse,
   },
 ) {
+  await assertNotDiscontinued(tx, "bonggolan", idBonggolan);
+
   const noBonggolan = await generateUniqueCode(tx, {
     tableName: "dbo.Bonggolan",
     columnName: "NoBonggolan",

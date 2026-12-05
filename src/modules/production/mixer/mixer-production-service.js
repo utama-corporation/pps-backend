@@ -4,6 +4,10 @@ const {
   assertOutputJenisChangeAllowed,
 } = require("../../../core/utils/output-jenis-guard");
 const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
+const {
   resolveEffectiveDateForCreate,
   toDateOnly,
   assertNotLocked,
@@ -312,6 +316,9 @@ async function createMixerProduksi(payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertNotDiscontinued(tx, "mixer", payload.outputJenisId);
+
     // 1) Set SESSION_CONTEXT jika trigger audit diperlukan
     const auditReq = new sql.Request(tx);
     const audit = await applyAuditContext(auditReq, auditCtx);
@@ -458,6 +465,15 @@ async function updateMixerProduksi(noProduksi, payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertLabelEditAllowed(tx, "mixer", {
+      headerTable: "MixerProduksi_h",
+      keyCol: "NoProduksi",
+      key: noProduksi,
+      itemCol: "OutputJenisId",
+      newItemId: payload?.outputJenisId,
+    });
+
     // ===============================
     // 0) SET AUDIT CONTEXT
     // ===============================
@@ -1910,6 +1926,9 @@ async function splitProduksiTime(selector, payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertNotDiscontinued(tx, "mixer", outputJenisId);
+
     await applyAuditContext(new sql.Request(tx), {
       actorId: Math.trunc(actorIdNum),
       actorUsername,

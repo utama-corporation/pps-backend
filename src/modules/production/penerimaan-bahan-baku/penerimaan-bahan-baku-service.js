@@ -2,6 +2,7 @@
 const { sql, poolPromise } = require("../../../core/config/db");
 const { generateNextCode } = require("../../../core/utils/sequence-code-helper");
 const { badReq, notFound, conflict } = require("../../../core/utils/http-error");
+const { assertNotDiscontinued } = require("../../../core/utils/discontinue-guard");
 const { applyAuditContext } = require("../../../core/utils/db-audit-context");
 const {
   assertNotLocked,
@@ -337,6 +338,12 @@ async function addPalletsPenerimaanBahanBaku(noPenerimaan, payload, ctx) {
       actorUsername,
       requestId,
     });
+
+    await assertNotDiscontinued(
+      tx,
+      "bahan-baku",
+      v.pallets.map((p) => p.idJenisPlastik),
+    );
 
     const headerRows = await new sql.Request(tx)
       .input("NoPenerimaan", sql.VarChar(20), String(noPenerimaan))
@@ -902,7 +909,7 @@ async function getFormOptions(kodeKategori) {
       .request()
       .input("IsProses", sql.Bit, isProses)
       .query(`
-        SELECT IdBB, Nama
+        SELECT IdBB, Nama, IsDiscontinue
         FROM dbo.MstBahanBaku WITH (NOLOCK)
         WHERE ISNULL(IsEnable, 1) = 1 AND ISNULL(IsProses, 0) = @IsProses
         ORDER BY Nama ASC
@@ -1049,6 +1056,11 @@ async function updatePalletPenerimaan(noPenerimaan, noBahanBaku, noPallet, paylo
       throw badReq("Jenis bahan baku tidak valid untuk kategori ini");
     }
 
+    // Ganti jenis ke barang discontinue ditolak (edit keterangan saja boleh)
+    if (idJenis !== Number(c.idJenisPlastik)) {
+      await assertNotDiscontinued(tx, "bahan-baku", idJenis);
+    }
+
     await new sql.Request(tx)
       .input("NoBahanBaku", sql.VarChar(50), String(noBahanBaku))
       .input("NoPallet", sql.Int, c.palletNo)
@@ -1070,6 +1082,8 @@ async function addSaksPenerimaan(noPenerimaan, noBahanBaku, noPallet, payload, c
 
   return runEditTx(ctx, async (tx) => {
     const c = await loadPalletContext(tx, noPenerimaan, noBahanBaku, noPallet, "tambah sak PenerimaanBahanBaku");
+
+    await assertNotDiscontinued(tx, "bahan-baku", c.idJenisPlastik);
 
     const maxRes = await new sql.Request(tx)
       .input("NoBahanBaku", sql.VarChar(50), String(noBahanBaku))

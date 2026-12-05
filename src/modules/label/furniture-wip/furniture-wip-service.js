@@ -19,6 +19,10 @@ const {
   conflict,
   notFound,
 } = require("../../../core/utils/http-error");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 const readRepo = require("./repositories/furniture-wip-read.repository");
 const writeRepo = require("./repositories/furniture-wip-write.repository");
 
@@ -38,6 +42,11 @@ async function insertSingleFurnitureWip({
   effectiveDateCreate,
   nowDateTime,
 }) {
+  // Barang discontinue tidak boleh dibuatkan label baru (bongkar-susun & retur boleh)
+  if (outputType !== "BONGKAR_SUSUN" && outputType !== "RETUR") {
+    await assertNotDiscontinued(tx, "cabinet-wip", idFurnitureWip);
+  }
+
   const gen = async () =>
     generateNextCode(tx, {
       tableName: "dbo.FurnitureWIP",
@@ -358,6 +367,15 @@ exports.updateFurnitureWip = async (noFurnitureWip, payload) => {
     };
 
     if (!merged.IDFurnitureWIP) throw badReq("IdFurnitureWIP cannot be empty");
+
+    await assertLabelEditAllowed(tx, "cabinet-wip", {
+      headerTable: "FurnitureWIP",
+      keyCol: "NoFurnitureWIP",
+      key: noFurnitureWip,
+      itemCol: "IDFurnitureWIP",
+      newItemId: merged.IDFurnitureWIP,
+      qty: { table: "FurnitureWIP", column: "Pcs", newTotal: header.Pcs },
+    });
 
     let dateCreateParam = null;
     if (hasOwn(header, "DateCreate")) {

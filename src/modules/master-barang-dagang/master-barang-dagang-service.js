@@ -15,6 +15,7 @@ async function getMasterBarangDagang() {
       b.NamaBarangDagang,
       b.BeratSTD,
       b.Enable,
+      b.IsDiscontinue,
       b.IdUOM,
       u.NamaUOM,
       b.ItemCode,

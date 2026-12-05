@@ -14,6 +14,7 @@ async function getAllActive() {
       TglSaldoAwal,
       BeratSTD,
       Enable,
+      IsDiscontinue,
       ItemCode,
       PcsPerLabel,
       IdTypeSubBarang

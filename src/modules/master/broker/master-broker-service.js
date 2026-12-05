@@ -15,6 +15,7 @@ async function getAllActive() {
       PicContent,
       ItemCode,
       IsEnable,
+      IsDiscontinue,
       IsReject,
       IsDisableMinMax
     FROM [dbo].[MstBroker]

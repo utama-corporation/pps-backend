@@ -11,6 +11,11 @@ jest.mock("../../../core/config/db", () => {
       if (mockFailSO) return Promise.reject(new Error("boom"));
       return Promise.resolve({ recordset: [{ no: "SO.01", tgl: "2026-11-20" }] });
     }
+    if (q.includes("BJReturV3_h")) {
+      return Promise.resolve({
+        recordset: [{ no: "RT.01", tgl: "2026-11-18", NamaPembeli: "Toko A", targetPcs: 5, pickupPcs: 2 }],
+      });
+    }
     if (q.includes("SPKBarangJadi_H")) {
       return Promise.resolve({ recordset: [{ no: "SPK.01", tgl: "2026-11-19", Keterangan: "Minggu ini" }] });
     }
@@ -66,8 +71,9 @@ test("summary lists every queue for a super admin with counts", async () => {
     ["label_unprinted", 2],
     ["stock_opname", 1],
     ["spk_open", 1],
+    ["retur_diganti", 1],
   ]);
-  expect(s.total).toBe(6);
+  expect(s.total).toBe(7);
 });
 
 test("mockQueries are scoped to the token username and permitted sources only", async () => {
@@ -127,5 +133,20 @@ test("a failing queue reports an error without breaking the others", async () =>
   const so = s.queues.find((q) => q.key === "stock_opname");
   expect(so.count).toBeNull();
   expect(so.error).toBeTruthy();
-  expect(s.total).toBe(5);
+  expect(s.total).toBe(6);
+});
+
+test("antrian retur diganti hanya untuk permission retur:view_diganti", async () => {
+  const tanpa = { username: "nancy", permissions: ["retur:read", "retur:decide"], now };
+  expect((await service.getSummary(tanpa)).queues.map((q) => q.key)).not.toContain("retur_diganti");
+  expect(await service.getItems({ key: "retur_diganti", ...tanpa })).toBeNull();
+  expect(mockQueries.some((x) => x.q.includes("BJReturV3_h"))).toBe(false);
+
+  const res = await service.getItems({
+    key: "retur_diganti",
+    username: "nancy",
+    permissions: ["retur:view_diganti"],
+    now,
+  });
+  expect(res.items.map((i) => [i.no, i.module])).toEqual([["RT.01", "retur"]]);
 });

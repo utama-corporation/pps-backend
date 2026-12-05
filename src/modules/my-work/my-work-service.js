@@ -14,6 +14,8 @@
  *  - stock_opname     : sesi Stock Opname belum selesai, <= SO_DAYS hari
  *                       (SO lama yang tak pernah ditutup tidak dihitung)
  *  - spk_open         : SPK Produksi Barang Jadi berstatus OPEN
+ *  - retur_diganti    : Retur V3 berstatus DIGANTI yang belum selesai;
+ *                       hanya untuk permission retur:view_diganti
  * ==========================================================*/
 
 const { sql, poolPromise } = require("../../core/config/db");
@@ -55,6 +57,7 @@ const LABELS = [
 
 const SO_PERM = "stockopname:read";
 const SPK_PERM = "datamasterplanning:read";
+const RETUR_DIGANTI_PERM = "retur:view_diganti";
 
 const can = (perms, p) => perms.has("*") || perms.has(p);
 
@@ -200,6 +203,40 @@ async function loadSpkOpen() {
     .sort(byDateDesc);
 }
 
+async function loadReturDiganti() {
+  const rows = await query(
+    `SELECT h.NoRetur AS no, CONVERT(varchar(10), h.Tanggal, 23) AS tgl,
+       p.NamaPembeli, h.Keterangan, h.DecisionByUsername,
+       CONVERT(varchar(10), h.DecisionAt, 23) AS tglKeputusan,
+       (SELECT ISNULL(SUM(it.Pcs), 0) FROM dbo.BJReturV3Item_d it
+         WHERE it.NoRetur = h.NoRetur AND it.Decision = 'DIGANTI') AS targetPcs,
+       (SELECT ISNULL(SUM(tv.Pcs), 0) FROM dbo.BJReturV3Turnover_d tv
+         WHERE tv.NoRetur = h.NoRetur) AS pickupPcs
+     FROM dbo.BJReturV3_h h
+     LEFT JOIN dbo.MstPembeli p ON p.IdPembeli = h.IdPembeli
+     WHERE h.StatusRetur = 'DIGANTI' AND ISNULL(h.IsComplete, 0) = 0`,
+    {},
+  );
+  return rows
+    .map((r) => ({
+      id: `retur:${r.no}`,
+      no: r.no,
+      title: "Retur Diganti",
+      subtitle: r.NamaPembeli || "-",
+      date: r.tgl,
+      module: "retur",
+      meta: [
+        { label: "Pembeli", value: r.NamaPembeli || "-" },
+        { label: "Tanggal", value: r.tgl || "-" },
+        { label: "Keterangan", value: r.Keterangan || "-" },
+        { label: "Diputuskan", value: [r.DecisionByUsername, r.tglKeputusan].filter(Boolean).join(" · ") || "-" },
+        { label: "Dipickup", value: `${r.pickupPcs} / ${r.targetPcs} pcs` },
+        { label: "Status", value: "Diganti, belum selesai" },
+      ],
+    }))
+    .sort(byDateDesc);
+}
+
 const QUEUES = [
   {
     key: "produksi_pending",
@@ -224,6 +261,12 @@ const QUEUES = [
     label: "SPK Masih OPEN",
     visible: (perms) => can(perms, SPK_PERM),
     load: loadSpkOpen,
+  },
+  {
+    key: "retur_diganti",
+    label: "Retur Diganti",
+    visible: (perms) => can(perms, RETUR_DIGANTI_PERM),
+    load: loadReturDiganti,
   },
 ];
 

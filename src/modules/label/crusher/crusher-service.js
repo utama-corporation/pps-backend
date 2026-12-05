@@ -15,6 +15,10 @@ const {
   generateNextCode,
 } = require("../../../core/utils/sequence-code-helper");
 const { badReq, conflict } = require("../../../core/utils/http-error");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 
 /**
  * Tables used:
@@ -198,6 +202,11 @@ exports.createCrusherCascade = async (payload) => {
 
   try {
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    // Barang discontinue tidak boleh dibuatkan label baru (bongkar-susun boleh)
+    if (!String(payload?.outputCode || "").trim().startsWith("BG.")) {
+      await assertNotDiscontinued(tx, "crusher", header.IdCrusher);
+    }
 
     // =====================================================
     // [AUDIT CTX] Set actor_id + request_id untuk trigger audit
@@ -502,6 +511,15 @@ exports.updateCrusherCascade = async (payload) => {
     // ===============================
     // 1) Update header (partial/dynamic) — mirip broker
     // ===============================
+    await assertLabelEditAllowed(tx, "crusher", {
+      headerTable: "Crusher",
+      keyCol: "NoCrusher",
+      key: NoCrusher,
+      itemCol: "IdCrusher",
+      newItemId: header.IdCrusher,
+      qty: { table: "Crusher", column: "Berat", newTotal: header.Berat },
+    });
+
     const setParts = [];
     const reqHeader = new sql.Request(tx).input(
       "NoCrusher",

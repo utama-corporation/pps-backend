@@ -1,6 +1,63 @@
 // src/services/audit/audit-module-config.js
 
 const MODULE_CONFIG = {
+  // Label bahan baku per pallet. documentNo = "<NoBahanBaku>-<NoPallet>".
+  bahan_baku_pallet: {
+    prefix: null,
+    pkField: "NoBahanBaku",
+    palletKey: true,
+    headerTable: "BahanBakuPallet_h",
+    detailTable: "BahanBaku_d",
+    outputTables: ["BongkarSusunOutputBahanBaku"],
+    inputTables: [
+      "WashingProduksiInputBB",
+      "WashingProduksiInputBBPartial",
+      "BrokerProduksiInputBB",
+      "BrokerProduksiInputBBPartial",
+      "CrusherProduksiInputBB",
+      "CrusherProduksiInputBBPartial",
+      "MixerProduksiInputBB",
+      "MixerProduksiInputBBPartial",
+      "BongkarSusunInputBahanBaku",
+    ],
+    outputDisplayConfig: {
+      BongkarSusunOutputBahanBaku: {
+        displayField: "NoBongkarSusun",
+        label: "Bongkar Susun",
+      },
+    },
+    headerParseFields: [
+      {
+        jsonField: "IdJenisPlastik",
+        joinTable: "MstBahanBaku",
+        joinKey: "IdBB",
+        displayField: "Nama",
+        alias: "NamaJenisPlastik",
+      },
+      {
+        jsonField: "IdWarehouse",
+        joinTable: "MstWarehouse",
+        joinKey: "IdWarehouse",
+        displayField: "NamaWarehouse",
+        alias: "NamaWarehouse",
+      },
+    ],
+    scalarFields: [
+      "Keterangan",
+      "Moisture",
+      "MeltingIndex",
+      "Elasticity",
+      "Tenggelam",
+      "Density",
+      "Density2",
+      "Density3",
+      "Blok",
+      "IdLokasi",
+    ],
+    statusField: "IdStatus",
+    statusMapping: { 1: "PASS", true: "PASS", 0: "HOLD", false: "HOLD" },
+  },
+
   washing: {
     prefix: "B",
     pkField: "NoWashing",
