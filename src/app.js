@@ -161,6 +161,7 @@ app.use("/api/mst-mesin-produksi", mstMesinProduksiRoutes);
 app.use("/api/dashboard/home", dashboardHomeRoutes);
 app.use("/api/my-work", myWorkRoutes);
 app.use("/api/kpi", kpiRoutes);
+app.use("/api/scheduler", require("./modules/washing-scheduler/routes"));
 app.use("/api/mst-barang", mstBarangRoutes);
 app.use("/api", mstBahanBakuRoutes);
 app.use("/api/mst-operator", mstOperatorRoutes);
