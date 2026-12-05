@@ -2,6 +2,7 @@ const { poolPromise, sql } = require("../../core/config/db");
 const {
   normalizeKodeLokasi,
   normalizeIdLokasiInduk,
+  normalizeKapasitas,
   assertKodeLokasiFree,
   assertIndukValid,
 } = require("./lokasi-rules");
@@ -49,7 +50,7 @@ async function getLokasiByBlok(blok) {
     .request()
     .input("blok", sql.VarChar(100), blok).query(`
       SELECT l.IdLokasi, l.Blok, l.[Description], l.Enable, l.KodeLokasi,
-        l.IdLokasiInduk
+        l.IdLokasiInduk, l.KapasitasSatuan, l.KapasitasMaks
       FROM [dbo].[MstLokasi] l
       WHERE l.Blok = @blok
         AND ISNULL(l.Enable, 1) = 1
@@ -151,6 +152,8 @@ async function getLokasiByBlok(blok) {
       Enable: row.Enable,
       KodeLokasi: row.KodeLokasi ?? null,
       IdLokasiInduk: row.IdLokasiInduk ?? null,
+      KapasitasSatuan: row.KapasitasSatuan ?? null,
+      KapasitasMaks: row.KapasitasMaks != null ? Number(row.KapasitasMaks) : null,
       JenisList: jenisList,
       TotalLabel: agg.TotalLabel,
       TotalQty: uom === "kg" ? 0 : agg.TotalQty,
@@ -493,6 +496,7 @@ async function createLokasi(blok, payload) {
   const jenisEntries = Array.isArray(JenisList) ? JenisList : [];
   const kodeLokasi = normalizeKodeLokasi(payload.KodeLokasi);
   const idInduk = normalizeIdLokasiInduk(payload.IdLokasiInduk);
+  const kapasitas = normalizeKapasitas(payload.KapasitasSatuan, payload.KapasitasMaks);
 
   const transaction = new sql.Transaction(pool);
   try {
@@ -508,10 +512,14 @@ async function createLokasi(blok, payload) {
       .input("Description", sql.VarChar(sql.MAX), Description ?? null)
       .input("Enable", sql.Bit, Enable ?? true)
       .input("KodeLokasi", sql.VarChar(30), kodeLokasi || null)
-      .input("IdLokasiInduk", sql.Int, idInduk ?? null).query(`
+      .input("IdLokasiInduk", sql.Int, idInduk ?? null)
+      .input("KapasitasSatuan", sql.VarChar(10), kapasitas?.satuan ?? null)
+      .input("KapasitasMaks", sql.Decimal(18, 2), kapasitas?.maks ?? null).query(`
         INSERT INTO [dbo].[MstLokasi]
-          (Blok, IdLokasi, Description, Enable, KodeLokasi, IdLokasiInduk)
-        VALUES (@blok, @IdLokasi, @Description, @Enable, @KodeLokasi, @IdLokasiInduk);
+          (Blok, IdLokasi, Description, Enable, KodeLokasi, IdLokasiInduk,
+           KapasitasSatuan, KapasitasMaks)
+        VALUES (@blok, @IdLokasi, @Description, @Enable, @KodeLokasi, @IdLokasiInduk,
+           @KapasitasSatuan, @KapasitasMaks);
       `);
 
     if (result.rowsAffected[0] === 0) {
@@ -545,6 +553,7 @@ async function updateLokasi(blok, idLokasi, payload) {
   const jenisEntries = Array.isArray(JenisList) ? JenisList : [];
   const kodeLokasi = normalizeKodeLokasi(payload.KodeLokasi);
   const idInduk = normalizeIdLokasiInduk(payload.IdLokasiInduk);
+  const kapasitas = normalizeKapasitas(payload.KapasitasSatuan, payload.KapasitasMaks);
 
   const transaction = new sql.Transaction(pool);
   try {
@@ -566,13 +575,18 @@ async function updateLokasi(blok, idLokasi, payload) {
       .input("setKode", sql.Bit, kodeLokasi !== undefined)
       .input("KodeLokasi", sql.VarChar(30), kodeLokasi || null)
       .input("setInduk", sql.Bit, idInduk !== undefined)
-      .input("IdLokasiInduk", sql.Int, idInduk ?? null).query(`
+      .input("IdLokasiInduk", sql.Int, idInduk ?? null)
+      .input("setKapasitas", sql.Bit, kapasitas !== undefined)
+      .input("KapasitasSatuan", sql.VarChar(10), kapasitas?.satuan ?? null)
+      .input("KapasitasMaks", sql.Decimal(18, 2), kapasitas?.maks ?? null).query(`
         UPDATE [dbo].[MstLokasi]
         SET
           [Description] = CASE WHEN @setDesc = 1 THEN @Description ELSE [Description] END,
           [Enable]      = CASE WHEN @setEnable = 1 THEN @Enable ELSE [Enable] END,
           [KodeLokasi]  = CASE WHEN @setKode = 1 THEN @KodeLokasi ELSE [KodeLokasi] END,
-          [IdLokasiInduk] = CASE WHEN @setInduk = 1 THEN @IdLokasiInduk ELSE [IdLokasiInduk] END
+          [IdLokasiInduk] = CASE WHEN @setInduk = 1 THEN @IdLokasiInduk ELSE [IdLokasiInduk] END,
+          [KapasitasSatuan] = CASE WHEN @setKapasitas = 1 THEN @KapasitasSatuan ELSE [KapasitasSatuan] END,
+          [KapasitasMaks] = CASE WHEN @setKapasitas = 1 THEN @KapasitasMaks ELSE [KapasitasMaks] END
         WHERE Blok = @blok AND IdLokasi = @idLokasi;
       `);
 

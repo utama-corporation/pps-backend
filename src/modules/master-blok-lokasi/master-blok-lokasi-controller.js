@@ -117,6 +117,8 @@ async function createLokasi(req, res) {
       enable: req.body?.enable,
       kodeLokasi: req.body?.kodeLokasi,
       idLokasiInduk: req.body?.idLokasiInduk,
+      kapasitasSatuan: req.body?.kapasitasSatuan,
+      kapasitasMaks: req.body?.kapasitasMaks,
     });
     return res
       .status(201)
@@ -136,6 +138,8 @@ async function updateLokasi(req, res) {
         enable: req.body?.enable,
         kodeLokasi: req.body?.kodeLokasi,
         idLokasiInduk: req.body?.idLokasiInduk,
+        kapasitasSatuan: req.body?.kapasitasSatuan,
+        kapasitasMaks: req.body?.kapasitasMaks,
       },
     );
     return res

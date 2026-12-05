@@ -3,6 +3,7 @@ const { badReq, notFound, conflict } = require('../../core/utils/http-error');
 const {
   normalizeKodeLokasi,
   normalizeIdLokasiInduk,
+  normalizeKapasitas,
   assertKodeLokasiFree,
   assertIndukValid,
   countSublokasi,
@@ -10,7 +11,8 @@ const {
 
 // Kolom lokasi yang dikembalikan API master (KodeLokasi & induk = sublokasi).
 const LOKASI_COLS = `IdLokasi, Blok, ISNULL(Description, '') AS Description, ISNULL(Enable, 0) AS Enable,
-  ISNULL(KodeLokasi, '') AS KodeLokasi, IdLokasiInduk`;
+  ISNULL(KodeLokasi, '') AS KodeLokasi, IdLokasiInduk, KapasitasSatuan,
+  CAST(KapasitasMaks AS FLOAT) AS KapasitasMaks`;
 
 const SAFE_NAME_RE = /^[A-Za-z0-9_]+$/;
 
@@ -226,7 +228,9 @@ async function listLokasi(blok = '') {
       ISNULL(A.Description, '') AS Description,
       ISNULL(A.Enable, 0) AS Enable,
       ISNULL(A.KodeLokasi, '') AS KodeLokasi,
-      A.IdLokasiInduk
+      A.IdLokasiInduk,
+      A.KapasitasSatuan,
+      CAST(A.KapasitasMaks AS FLOAT) AS KapasitasMaks
     FROM MstLokasi A
     WHERE (@Blok = '' OR A.Blok = @Blok)
     ORDER BY A.IdLokasi
@@ -257,12 +261,15 @@ async function nextIdLokasi(blok) {
   return result.recordset[0].nextId;
 }
 
-async function createLokasi({ blok, description, enable, kodeLokasi, idLokasiInduk }) {
+async function createLokasi({
+  blok, description, enable, kodeLokasi, idLokasiInduk, kapasitasSatuan, kapasitasMaks,
+}) {
   const code = normalizeBlok(blok);
   const desc = normalizeDescription(description);
   const enableFlag = enable === undefined || enable === null ? 1 : enable ? 1 : 0;
   const kode = normalizeKodeLokasi(kodeLokasi);
   const idInduk = normalizeIdLokasiInduk(idLokasiInduk);
+  const kapasitas = normalizeKapasitas(kapasitasSatuan, kapasitasMaks);
 
   if (!(await getBlok(code))) throw badReq('Pilih blok terlebih dahulu.');
 
@@ -294,9 +301,13 @@ async function createLokasi({ blok, description, enable, kodeLokasi, idLokasiInd
       .input('Description', sql.VarChar(150), desc)
       .input('Enable', sql.Bit, enableFlag)
       .input('KodeLokasi', sql.VarChar(30), kode || null)
-      .input('IdLokasiInduk', sql.Int, idInduk ?? null).query(`
-        INSERT INTO MstLokasi (IdLokasi, Blok, Description, Enable, KodeLokasi, IdLokasiInduk)
-        VALUES (@IdLokasi, @Blok, @Description, @Enable, @KodeLokasi, @IdLokasiInduk)
+      .input('IdLokasiInduk', sql.Int, idInduk ?? null)
+      .input('KapasitasSatuan', sql.VarChar(10), kapasitas?.satuan ?? null)
+      .input('KapasitasMaks', sql.Decimal(18, 2), kapasitas?.maks ?? null).query(`
+        INSERT INTO MstLokasi (IdLokasi, Blok, Description, Enable, KodeLokasi, IdLokasiInduk,
+          KapasitasSatuan, KapasitasMaks)
+        VALUES (@IdLokasi, @Blok, @Description, @Enable, @KodeLokasi, @IdLokasiInduk,
+          @KapasitasSatuan, @KapasitasMaks)
       `);
 
     return getLokasiFromTx(tx, code, idLokasi);
@@ -316,7 +327,7 @@ async function getLokasiFromTx(tx, blok, idLokasi) {
 async function updateLokasi(
   blokRaw,
   idLokasiRaw,
-  { description, enable, kodeLokasi, idLokasiInduk },
+  { description, enable, kodeLokasi, idLokasiInduk, kapasitasSatuan, kapasitasMaks },
 ) {
   const blok = normalizeBlok(blokRaw);
   const idLokasi = parseIdLokasiParam(idLokasiRaw);
@@ -325,6 +336,7 @@ async function updateLokasi(
   // undefined = tidak diubah (mis. program web lama yang belum mengirim field ini).
   const kode = normalizeKodeLokasi(kodeLokasi);
   const idInduk = normalizeIdLokasiInduk(idLokasiInduk);
+  const kapasitas = normalizeKapasitas(kapasitasSatuan, kapasitasMaks);
 
   if (!(await getLokasi(blok, idLokasi))) {
     throw notFound('Lokasi tidak ditemukan');
@@ -342,11 +354,16 @@ async function updateLokasi(
       .input('setKode', sql.Bit, kode !== undefined)
       .input('KodeLokasi', sql.VarChar(30), kode || null)
       .input('setInduk', sql.Bit, idInduk !== undefined)
-      .input('IdLokasiInduk', sql.Int, idInduk ?? null).query(`
+      .input('IdLokasiInduk', sql.Int, idInduk ?? null)
+      .input('setKapasitas', sql.Bit, kapasitas !== undefined)
+      .input('KapasitasSatuan', sql.VarChar(10), kapasitas?.satuan ?? null)
+      .input('KapasitasMaks', sql.Decimal(18, 2), kapasitas?.maks ?? null).query(`
         UPDATE MstLokasi
         SET Description = @Description, Enable = @Enable,
           KodeLokasi = CASE WHEN @setKode = 1 THEN @KodeLokasi ELSE KodeLokasi END,
-          IdLokasiInduk = CASE WHEN @setInduk = 1 THEN @IdLokasiInduk ELSE IdLokasiInduk END
+          IdLokasiInduk = CASE WHEN @setInduk = 1 THEN @IdLokasiInduk ELSE IdLokasiInduk END,
+          KapasitasSatuan = CASE WHEN @setKapasitas = 1 THEN @KapasitasSatuan ELSE KapasitasSatuan END,
+          KapasitasMaks = CASE WHEN @setKapasitas = 1 THEN @KapasitasMaks ELSE KapasitasMaks END
         WHERE Blok = @Blok AND IdLokasi = @IdLokasi
       `);
 

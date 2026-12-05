@@ -23,6 +23,30 @@ function normalizeIdLokasiInduk(raw) {
   return id;
 }
 
+const KAPASITAS_SATUAN = ["LABEL", "PCS", "KG"];
+
+/**
+ * Kapasitas dari payload (KapasitasSatuan + KapasitasMaks):
+ * undefined = tidak diubah; null = tanpa batasan; selain itu
+ * { satuan, maks } dengan satuan LABEL/PCS/KG dan maks > 0.
+ */
+function normalizeKapasitas(rawSatuan, rawMaks) {
+  if (rawSatuan === undefined && rawMaks === undefined) return undefined;
+  const satuan = String(rawSatuan ?? "").trim().toUpperCase();
+  if (!satuan) return null;
+  if (!KAPASITAS_SATUAN.includes(satuan)) {
+    throw badReq("Satuan kapasitas wajib LABEL, PCS, atau KG");
+  }
+  const maks = Number(rawMaks);
+  if (!Number.isFinite(maks) || maks <= 0) {
+    throw badReq("Batas kapasitas wajib berupa angka lebih dari 0");
+  }
+  if (satuan !== "KG" && !Number.isInteger(maks)) {
+    throw badReq(`Batas kapasitas ${satuan} wajib bilangan bulat`);
+  }
+  return { satuan, maks };
+}
+
 async function assertKodeLokasiFree(transaction, blok, idLokasi, kodeLokasi) {
   const dup = await new sql.Request(transaction)
     .input("kode", sql.VarChar(30), kodeLokasi)
@@ -84,6 +108,8 @@ async function countSublokasi(transaction, blok, idLokasi) {
 module.exports = {
   normalizeKodeLokasi,
   normalizeIdLokasiInduk,
+  normalizeKapasitas,
+  KAPASITAS_SATUAN,
   assertKodeLokasiFree,
   assertIndukValid,
   countSublokasi,
