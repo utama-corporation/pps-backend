@@ -203,6 +203,13 @@ async function loadSpkOpen() {
     .sort(byDateDesc);
 }
 
+const RETUR_KATEGORI = {
+  barangjadi: "Barang Jadi",
+  furniturewip: "Furniture WIP",
+  barangdagang: "Barang Dagang",
+  bahanpendukung: "Bahan Pendukung",
+};
+
 async function loadReturDiganti() {
   const rows = await query(
     `SELECT h.NoRetur AS no, CONVERT(varchar(10), h.Tanggal, 23) AS tgl,
@@ -217,9 +224,47 @@ async function loadReturDiganti() {
      WHERE h.StatusRetur = 'DIGANTI' AND ISNULL(h.IsComplete, 0) = 0`,
     {},
   );
+  const itemRows = rows.length
+    ? await query(
+        `SELECT it.NoRetur AS no, it.IdItem, it.KodeKategori AS kategori, it.Pcs AS pcs, it.Remark,
+           CASE it.KodeKategori
+             WHEN 'barangjadi' THEN mbj.NamaBJ
+             WHEN 'furniturewip' THEN mcw.Nama
+             WHEN 'barangdagang' THEN mbd.NamaBarangDagang
+             WHEN 'bahanpendukung' THEN mcm.Nama
+           END AS nama,
+           (SELECT ISNULL(SUM(tv.Pcs), 0) FROM dbo.BJReturV3Turnover_d tv
+             WHERE tv.NoRetur = it.NoRetur AND tv.IdItem = it.IdItem) AS pickupPcs
+         FROM dbo.BJReturV3Item_d it
+         JOIN dbo.BJReturV3_h h ON h.NoRetur = it.NoRetur
+         LEFT JOIN dbo.MstBarangJadi mbj ON mbj.IdBJ = it.IdJenis AND it.KodeKategori = 'barangjadi'
+         LEFT JOIN dbo.MstCabinetWIP mcw ON mcw.IdCabinetWIP = it.IdJenis AND it.KodeKategori = 'furniturewip'
+         LEFT JOIN dbo.MstBarangDagang mbd ON mbd.IdBarangDagang = it.IdJenis AND it.KodeKategori = 'barangdagang'
+         LEFT JOIN dbo.MstCabinetMaterial mcm ON mcm.IdCabinetMaterial = it.IdJenis AND it.KodeKategori = 'bahanpendukung'
+         WHERE h.StatusRetur = 'DIGANTI' AND ISNULL(h.IsComplete, 0) = 0
+           AND it.Decision = 'DIGANTI'
+         ORDER BY it.NoRetur, it.IdItem`,
+        {},
+      )
+    : [];
+  const itemsByNo = new Map();
+  for (const r of itemRows) {
+    const pcs = Number(r.pcs || 0);
+    const pickup = Number(r.pickupPcs || 0);
+    if (!itemsByNo.has(r.no)) itemsByNo.set(r.no, []);
+    itemsByNo.get(r.no).push({
+      nama: r.nama || "-",
+      kategori: RETUR_KATEGORI[r.kategori] || r.kategori || "-",
+      pcs,
+      pickupPcs: pickup,
+      sisaPcs: Math.max(0, pcs - pickup),
+      remark: r.Remark || "",
+    });
+  }
   return rows
     .map((r) => ({
       id: `retur:${r.no}`,
+      items: itemsByNo.get(r.no) || [],
       no: r.no,
       title: "Retur Diganti",
       subtitle: r.NamaPembeli || "-",

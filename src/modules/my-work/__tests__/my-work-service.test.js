@@ -11,6 +11,11 @@ jest.mock("../../../core/config/db", () => {
       if (mockFailSO) return Promise.reject(new Error("boom"));
       return Promise.resolve({ recordset: [{ no: "SO.01", tgl: "2026-11-20" }] });
     }
+    if (q.includes("BJReturV3Item_d")) {
+      return Promise.resolve({
+        recordset: [{ no: "RT.01", IdItem: 1, kategori: "barangjadi", pcs: 5, pickupPcs: 2, nama: "Kursi A", Remark: "" }],
+      });
+    }
     if (q.includes("BJReturV3_h")) {
       return Promise.resolve({
         recordset: [{ no: "RT.01", tgl: "2026-11-18", NamaPembeli: "Toko A", targetPcs: 5, pickupPcs: 2 }],
@@ -149,4 +154,7 @@ test("antrian retur diganti hanya untuk permission retur:view_diganti", async ()
     now,
   });
   expect(res.items.map((i) => [i.no, i.module])).toEqual([["RT.01", "retur"]]);
+  expect(res.items[0].items).toEqual([
+    { nama: "Kursi A", kategori: "Barang Jadi", pcs: 5, pickupPcs: 2, sisaPcs: 3, remark: "" },
+  ]);
 });
