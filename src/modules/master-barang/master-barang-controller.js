@@ -64,4 +64,12 @@ async function disable(req, res) {
   }
 }
 
-module.exports = { getMeta, list, create, update, disable };
+async function listDiscontinued(req, res) {
+  try {
+    return res.status(200).json({ success: true, data: await service.listDiscontinued() });
+  } catch (error) {
+    return fail(res, error, "list discontinue");
+  }
+}
+
+module.exports = { getMeta, list, create, update, disable, listDiscontinued };

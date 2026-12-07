@@ -3,6 +3,10 @@ const { sql, poolPromise } = require("../../../core/config/db");
 const {
   assertOutputJenisChangeAllowed,
 } = require("../../../core/utils/output-jenis-guard");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 
 const {
   resolveEffectiveDateForCreate,
@@ -1067,6 +1071,9 @@ async function createBrokerProduksi(payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertNotDiscontinued(tx, "broker", body.outputJenisId);
+
     // =====================================================
     // 2) Set SESSION_CONTEXT untuk trigger audit (1x di awal tx)
     // =====================================================
@@ -1290,6 +1297,15 @@ async function updateBrokerProduksi(noProduksi, payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertLabelEditAllowed(tx, "broker", {
+      headerTable: "BrokerProduksi_h",
+      keyCol: "NoProduksi",
+      key: noProduksi,
+      itemCol: "OutputJenisId",
+      newItemId: payload?.outputJenisId,
+    });
+
     // =====================================================
     // 0) Set SESSION_CONTEXT untuk trigger audit (1x di awal tx)
     // =====================================================
@@ -3108,6 +3124,9 @@ async function splitProduksiTime(selector, payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertNotDiscontinued(tx, "broker", outputJenisId);
+
     await applyAuditContext(new sql.Request(tx), {
       actorId: Math.trunc(actorIdNum),
       actorUsername,

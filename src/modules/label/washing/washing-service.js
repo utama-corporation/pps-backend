@@ -15,6 +15,10 @@ const {
   generateNextCode,
 } = require("../../../core/utils/sequence-code-helper");
 const { badReq, conflict } = require("../../../core/utils/http-error");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 const { normalizeDecimalField } = require("../../../core/utils/number-utils");
 
 // GET all header with pagination & search
@@ -315,6 +319,11 @@ exports.createWashingCascade = async (payload) => {
 
   try {
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    // Barang discontinue tidak boleh dibuatkan label baru (bongkar-susun boleh)
+    if (!NoBongkarSusun) {
+      await assertNotDiscontinued(tx, "washing", header.IdJenisPlastik);
+    }
 
     // =====================================================
     // [AUDIT CTX] Set actor_id + request_id untuk trigger audit
@@ -710,6 +719,21 @@ exports.updateWashingCascade = async (payload) => {
     }
 
     // 1) Update header (partial/dynamic)
+    await assertLabelEditAllowed(tx, "washing", {
+      headerTable: "Washing_h",
+      keyCol: "NoWashing",
+      key: NoWashing,
+      itemCol: "IdJenisPlastik",
+      newItemId: header.IdJenisPlastik,
+      qty: {
+        table: "Washing_d",
+        column: "Berat",
+        filter: "DateUsage IS NULL",
+        newCount: normalizedDetails?.length,
+        newTotal: normalizedDetails?.reduce((a, d) => a + (Number(d.Berat) || 0), 0),
+      },
+    });
+
     const setParts = [];
     const reqHeader = new sql.Request(tx).input(
       "NoWashing",

@@ -37,6 +37,11 @@ const f = {
   int: (key, column, label, extra = {}) => ({ key, column, label, kind: "int", ...extra }),
 };
 
+// Penanda barang discontinue, ditambahkan ke semua jenis (lihat
+// core/utils/discontinue-guard). keepIfMissing: klien yang tidak mengirim
+// field ini saat update tidak boleh menghapus flag-nya.
+const DISCONTINUE_FIELD = f.bool("isDiscontinue", "IsDiscontinue", "Discontinue", { keepIfMissing: true });
+
 // Item Code unik lintas master (VW_AllItemCode) untuk jenis yang punya `sumber`;
 // wajib diisi bila datanya aktif (data nonaktif lama banyak yang kosong).
 const code = (sumber) => ({ sumber, field: f.itemCode() });
@@ -188,6 +193,8 @@ const MASTER_TYPES = {
   },
 };
 
+for (const cfg of Object.values(MASTER_TYPES)) cfg.fields.push(DISCONTINUE_FIELD);
+
 const NAME_MAX = 200;
 
 function resolveType(slug) {
@@ -332,6 +339,18 @@ async function getSummary() {
   return res.recordset.map((r) => ({ key: r.tipe, total: r.total, aktif: r.aktif }));
 }
 
+async function listDiscontinued() {
+  const pool = await poolPromise;
+  const unions = Object.entries(MASTER_TYPES)
+    .map(
+      ([key, cfg]) =>
+        `SELECT '${key}' AS type, CAST(${cfg.nameCol} AS varchar(${NAME_MAX})) AS nama FROM dbo.${cfg.table} WHERE IsDiscontinue = 1`,
+    )
+    .join("\nUNION ALL\n");
+  const res = await pool.request().query(unions);
+  return res.recordset;
+}
+
 async function getOptions() {
   const pool = await poolPromise;
   const out = {};
@@ -453,7 +472,8 @@ async function update(slug, idRaw, body) {
     await assertNameFree(rq, cfg, data.nama, id);
     await assertItemCodeFree(rq, cfg, data.values, id);
 
-    const sets = [`${cfg.nameCol} = @nama`, `${cfg.enableCol} = @enable`, ...cfg.fields.map((x) => `${x.column} = @${x.key}`)];
+    const fields = cfg.fields.filter((x) => !x.keepIfMissing || body?.[x.key] !== undefined);
+    const sets = [`${cfg.nameCol} = @nama`, `${cfg.enableCol} = @enable`, ...fields.map((x) => `${x.column} = @${x.key}`)];
     const upd = bindFields(
       rq().input("id", sql.Int, id).input("nama", sql.VarChar(NAME_MAX), data.nama).input("enable", sql.Bit, data.enable),
       cfg,
@@ -492,6 +512,7 @@ module.exports = {
   create,
   update,
   disable,
+  listDiscontinued,
   // untuk test
   _validateInput: validateInput,
   _resolveType: resolveType,

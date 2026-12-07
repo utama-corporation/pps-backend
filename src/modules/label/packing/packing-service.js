@@ -15,6 +15,10 @@ const {
   generateNextCode,
 } = require("../../../core/utils/sequence-code-helper");
 const { badReq, conflict } = require("../../../core/utils/http-error");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 
 function hasOwn(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key);
@@ -279,6 +283,11 @@ async function insertSingleBarangJadi({
   effectiveDateCreate,
   nowDateTime,
 }) {
+  // Barang discontinue tidak boleh dibuatkan label baru (bongkar-susun & retur boleh)
+  if (outputType !== "BONGKAR_SUSUN" && outputType !== "RETUR") {
+    await assertNotDiscontinued(tx, "barang-jadi", idBJ);
+  }
+
   const gen = async () =>
     generateNextCode(tx, {
       tableName: "dbo.BarangJadi",
@@ -735,6 +744,15 @@ exports.updatePacking = async (noBJ, payload) => {
     };
 
     if (!merged.IdBJ) throw badReq("IdBJ cannot be empty");
+
+    await assertLabelEditAllowed(tx, "barang-jadi", {
+      headerTable: "BarangJadi",
+      keyCol: "NoBJ",
+      key: noBJ,
+      itemCol: "IdBJ",
+      newItemId: merged.IdBJ,
+      qty: { table: "BarangJadi", column: "Pcs", newTotal: header.Pcs },
+    });
 
     let dateCreateParam = null;
 

@@ -2,6 +2,10 @@ const { sql, poolPromise } = require("../../../core/config/db");
 const {
   assertOutputJenisChangeAllowed,
 } = require("../../../core/utils/output-jenis-guard");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 
 const {
   resolveEffectiveDateForCreate,
@@ -420,6 +424,9 @@ async function createCrusherProduksi(payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertNotDiscontinued(tx, "crusher", body.outputJenisId);
+
     // =====================================================
     // 2) Set SESSION_CONTEXT untuk trigger audit (1x di awal tx)
     // =====================================================
@@ -649,6 +656,15 @@ async function updateCrusherProduksi(noCrusherProduksi, payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertLabelEditAllowed(tx, "crusher", {
+      headerTable: "CrusherProduksi_h",
+      keyCol: "NoCrusherProduksi",
+      key: noCrusherProduksi,
+      itemCol: "OutputJenisId",
+      newItemId: payload?.outputJenisId,
+    });
+
     // =====================================================
     // 0) SET AUDIT CONTEXT (PERSIS WASHING)
     // =====================================================
@@ -1933,6 +1949,9 @@ async function splitProduksiTime(selector, payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertNotDiscontinued(tx, "crusher", outputJenisId);
+
     await applyAuditContext(new sql.Request(tx), {
       actorId: Math.trunc(actorIdNum),
       actorUsername,

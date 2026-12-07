@@ -19,6 +19,7 @@
 const { sql, poolPromise } = require("../../../core/config/db");
 const { generateNextCode } = require("../../../core/utils/sequence-code-helper");
 const { badReq, notFound, conflict } = require("../../../core/utils/http-error");
+const { assertNotDiscontinued } = require("../../../core/utils/discontinue-guard");
 const { applyAuditContext } = require("../../../core/utils/db-audit-context");
 const {
   assertNotLocked,
@@ -195,6 +196,12 @@ async function addItemsPenerimaanBahanPendukung(noPenerimaan, payload, ctx) {
       actorUsername,
       requestId,
     });
+
+    await assertNotDiscontinued(
+      tx,
+      "cabinet-material",
+      items.map((it) => it.idCabinetMaterial),
+    );
 
     const headerRows = await new sql.Request(tx)
       .input("NoPenerimaan", sql.VarChar(20), String(noPenerimaan))

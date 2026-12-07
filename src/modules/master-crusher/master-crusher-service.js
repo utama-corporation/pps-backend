@@ -8,7 +8,8 @@ async function getAllActive() {
     SELECT
       IdCrusher,
       NamaCrusher,
-      Enable
+      Enable,
+      IsDiscontinue
     FROM [dbo].[MstCrusher]
     WHERE ISNULL(Enable, 1) = 1
     ORDER BY NamaCrusher ASC;

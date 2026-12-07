@@ -12,6 +12,10 @@ const {
   generateNextCode,
 } = require("../../../core/utils/sequence-code-helper");
 const { badReq, conflict } = require("../../../core/utils/http-error");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 const { normalizeDecimalField } = require("../../../core/utils/number-utils");
 const readRepo = require("./repositories/mixer-read.repository");
 const writeRepo = require("./repositories/mixer-write.repository");
@@ -241,6 +245,11 @@ exports.createMixerCascade = async (payload) => {
 
   try {
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    // Barang discontinue tidak boleh dibuatkan label baru (bongkar-susun boleh)
+    if (!NoBongkarSusun) {
+      await assertNotDiscontinued(tx, "mixer", header.IdMixer);
+    }
 
     await writeRepo.setAuditContext(tx, { actorId, requestId });
 
@@ -502,6 +511,21 @@ exports.updateMixerCascade = async (payload) => {
       runner: tx,
       action: "update mixer",
       useLock: true,
+    });
+
+    await assertLabelEditAllowed(tx, "mixer", {
+      headerTable: "Mixer_h",
+      keyCol: "NoMixer",
+      key: NoMixer,
+      itemCol: "IdMixer",
+      newItemId: header.IdMixer,
+      qty: {
+        table: "Mixer_d",
+        column: "Berat",
+        filter: "DateUsage IS NULL",
+        newCount: normalizedDetails?.length,
+        newTotal: normalizedDetails?.reduce((a, d) => a + (Number(d.Berat) || 0), 0),
+      },
     });
 
     const setParts = [];

@@ -27,6 +27,45 @@ function logAuditQuery({ moduleKey, documentNo, query }) {
 }
 
 /**
+ * Isi #Doc untuk label per pallet. PK bisa tunggal atau {"PKList":[...]}
+ * (update banyak pallet sekaligus), jadi OldData/NewData BahanBaku_d disaring
+ * ke pallet yang diminta.
+ */
+function palletDocSelect(tableListSQL) {
+  const unwrap = (col) =>
+    `CASE WHEN a.TableName = 'BahanBaku_d' THEN (
+    SELECT '[' + STRING_AGG(CAST(j.[value] AS nvarchar(max)), ',') + ']' FROM OPENJSON(a.${col}) j
+    WHERE JSON_VALUE(j.[value], '$.NoBahanBaku') = @NoBahanBaku
+      AND TRY_CONVERT(int, JSON_VALUE(j.[value], '$.NoPallet')) = @NoPallet
+  ) ELSE a.${col} END`;
+
+  return `SELECT
+  a.AuditId,
+  a.EventTime,
+  a.Actor,
+  a.RequestId,
+  COALESCE(a.RequestId, CONCAT('AUDIT-', a.AuditId)) AS SessionKey,
+  a.Action,
+  a.TableName,
+  @DocumentNo AS DocumentNo,
+  ${unwrap("OldData")} AS OldData,
+  ${unwrap("NewData")} AS NewData
+INTO #Doc
+FROM dbo.AuditTrail a
+WHERE a.TableName IN (${tableListSQL})
+  AND (
+    (JSON_VALUE(a.PK, '$.NoBahanBaku') = @NoBahanBaku
+      AND TRY_CONVERT(int, JSON_VALUE(a.PK, '$.NoPallet')) = @NoPallet)
+    OR EXISTS (
+      SELECT 1 FROM OPENJSON(a.PK, '$.PKList')
+      WITH (NoBahanBaku varchar(50), NoPallet int) k
+      WHERE k.NoBahanBaku = @NoBahanBaku AND k.NoPallet = @NoPallet
+    )
+  );
+`;
+}
+
+/**
  * Get document history with auto-detection from prefix
  * PRODUCE/UNPRODUCE/ADJUST only enabled for modules that explicitly opt-in via config.supportsOutputMutation === true
  */
@@ -38,6 +77,10 @@ async function getDocumentHistory({ module, documentNo }) {
   }
 
   let moduleKey = module ? String(module).toLowerCase().trim() : null;
+
+  // Bahan baku: satu label = NoBahanBaku + NoPallet
+  const palletDoc = docNo.match(/^(AB?\.[0-9]+)-([0-9]+)$/i);
+  if (!moduleKey && palletDoc) moduleKey = "bahan_baku_pallet";
 
   if (!moduleKey) {
     moduleKey = detectModuleFromPrefix(docNo);
@@ -60,6 +103,11 @@ async function getDocumentHistory({ module, documentNo }) {
   const pool = await poolPromise;
   const rq = pool.request();
   rq.input("DocumentNo", sql.VarChar(30), docNo);
+  if (config.palletKey) {
+    if (!palletDoc) throw badReq("Format harus <NoBahanBaku>-<NoPallet>");
+    rq.input("NoBahanBaku", sql.VarChar(50), palletDoc[1]);
+    rq.input("NoPallet", sql.Int, Number(palletDoc[2]));
+  }
 
   const allTables = [
     config.headerTable,
@@ -313,7 +361,7 @@ LEFT JOIN dbo.${f.joinTable} jpNew${f.jsonField} ON jpNew${f.jsonField}.${f.join
   const query = `
 IF OBJECT_ID('tempdb..#Doc') IS NOT NULL DROP TABLE #Doc;
 
-SELECT
+${config.palletKey ? palletDocSelect(tableListSQL) : `SELECT
   a.AuditId,
   a.EventTime,
   a.Actor,
@@ -328,6 +376,7 @@ INTO #Doc
 FROM dbo.AuditTrail a
 WHERE a.TableName IN (${tableListSQL})
   AND JSON_VALUE(a.PK, '$.${config.pkField}') = @DocumentNo;
+`}
 
 CREATE CLUSTERED INDEX IX_Doc_SessionKey_EventTime
 ON #Doc (SessionKey, EventTime);

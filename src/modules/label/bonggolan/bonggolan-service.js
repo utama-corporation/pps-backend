@@ -16,6 +16,10 @@ const {
 } = require("../../../core/utils/sequence-code-helper");
 const { badReq, conflict } = require("../../../core/utils/http-error");
 const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
+const {
   assertBrokerProductionOutputWeightWithinInput,
 } = require("../../../core/shared/broker-production-weight-guard");
 
@@ -211,6 +215,11 @@ exports.createBonggolanCascade = async (payload) => {
 
   try {
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    // Barang discontinue tidak boleh dibuatkan label baru (bongkar-susun boleh)
+    if (!String(payload?.outputCode || "").trim().startsWith("BG.")) {
+      await assertNotDiscontinued(tx, "bonggolan", header.IdBonggolan);
+    }
 
     // =====================================================
     // [AUDIT CTX] Set actor_id + request_id untuk trigger audit
@@ -530,6 +539,15 @@ exports.updateBonggolanCascade = async (payload) => {
     // ===============================
     // 1) Update header (partial/dynamic) — mirip crusher/broker
     // ===============================
+    await assertLabelEditAllowed(tx, "bonggolan", {
+      headerTable: "Bonggolan",
+      keyCol: "NoBonggolan",
+      key: NoBonggolan,
+      itemCol: "IdBonggolan",
+      newItemId: header.IdBonggolan,
+      qty: { table: "Bonggolan", column: "Berat", newTotal: header.Berat },
+    });
+
     const setParts = [];
     const reqHeader = new sql.Request(tx).input(
       "NoBonggolan",

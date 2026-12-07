@@ -10,6 +10,7 @@ async function getAllActive() {
       IdMixer,
       Jenis,
       Enable,
+      IsDiscontinue,
       ItemCode
     FROM [dbo].[MstMixer]
     WHERE ISNULL(Enable, 1) = 1

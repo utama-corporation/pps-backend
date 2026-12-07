@@ -15,6 +15,10 @@ const {
   generateNextCode,
 } = require("../../../core/utils/sequence-code-helper");
 const { badReq, conflict } = require("../../../core/utils/http-error");
+const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
 
 exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
   const pool = await poolPromise;
@@ -216,6 +220,11 @@ exports.createGilinganCascade = async (payload) => {
 
   try {
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    // Barang discontinue tidak boleh dibuatkan label baru (bongkar-susun boleh)
+    if (!String(payload?.outputCode || "").trim().startsWith("BG.")) {
+      await assertNotDiscontinued(tx, "gilingan", header.IdGilingan);
+    }
 
     // =====================================================
     // [AUDIT CTX] Set actor_id + request_id untuk trigger audit
@@ -512,6 +521,15 @@ exports.updateGilinganCascade = async (payload) => {
     // ===============================
     // 1) Update header (partial/dynamic)
     // ===============================
+    await assertLabelEditAllowed(tx, "gilingan", {
+      headerTable: "Gilingan",
+      keyCol: "NoGilingan",
+      key: NoGilingan,
+      itemCol: "IdGilingan",
+      newItemId: header.IdGilingan,
+      qty: { table: "Gilingan", column: "Berat", newTotal: header.Berat },
+    });
+
     const setParts = [];
     const reqHeader = new sql.Request(tx).input(
       "NoGilingan",

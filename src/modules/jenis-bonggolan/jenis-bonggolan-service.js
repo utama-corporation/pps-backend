@@ -9,7 +9,8 @@ async function getAllActive() {
     SELECT 
       IdBonggolan,
       NamaBonggolan,
-      Enable
+      Enable,
+      IsDiscontinue
     FROM [dbo].[MstBonggolan]
     WHERE Enable = 1
     ORDER BY NamaBonggolan ASC;

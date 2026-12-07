@@ -4,6 +4,10 @@ const {
   assertOutputJenisChangeAllowed,
 } = require("../../../core/utils/output-jenis-guard");
 const {
+  assertNotDiscontinued,
+  assertLabelEditAllowed,
+} = require("../../../core/utils/discontinue-guard");
+const {
   deriveProduksiStatus,
 } = require("../../../core/utils/produksi-status");
 
@@ -304,6 +308,9 @@ async function createKeyFittingProduksi(payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertNotDiscontinued(tx, "cabinet-wip", body.outputJenisId);
+
     // ===============================
     // Set audit context
     // ===============================
@@ -497,6 +504,15 @@ async function updateKeyFittingProduksi(noProduksi, payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertLabelEditAllowed(tx, "cabinet-wip", {
+      headerTable: "PasangKunci_h",
+      keyCol: "NoProduksi",
+      key: noProduksi,
+      itemCol: "OutputJenisId",
+      newItemId: body?.outputJenisId,
+    });
+
     // ===============================
     // Set audit context
     // ===============================
@@ -1220,6 +1236,9 @@ async function splitProduksiTime(selector, payload, ctx) {
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Barang discontinue tidak boleh dipakai sebagai jenis output baru
+    await assertNotDiscontinued(tx, "cabinet-wip", outputJenisId);
+
     await applyAuditContext(new sql.Request(tx), {
       actorId: Math.trunc(actorIdNum),
       actorUsername,

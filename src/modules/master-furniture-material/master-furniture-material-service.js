@@ -24,6 +24,7 @@ async function getMasterCabinetMaterials({ idWarehouse }) {
         m.TglSaldoAwal,
         m.IdUOM,
         m.Enable,
+        m.IsDiscontinue,
         m.PcsPerLabel,
         u.NamaUOM
       FROM dbo.MstCabinetMaterial m WITH (NOLOCK)
@@ -159,6 +160,7 @@ async function getMasterCabinetMaterials({ idWarehouse }) {
       a.ItemCode,
       a.NamaUOM,
       a.PcsPerLabel,
+      a.IsDiscontinue,
       K.IdWarehouse,
       K.NamaWarehouse,
       K.TglSaldoAwal,
