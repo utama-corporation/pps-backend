@@ -373,6 +373,17 @@ function context({ username, permissions, now = new Date() }) {
   return { username: String(username || ""), perms: new Set(permissions || []), now };
 }
 
+/** Jumlah item per modul dalam satu antrian, terbanyak dulu. */
+function countByModule(items) {
+  const map = new Map();
+  for (const i of items) {
+    const m = map.get(i.module) || { module: i.module, label: i.title, count: 0 };
+    m.count += 1;
+    map.set(i.module, m);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
 /** Ringkasan semua antrian yang boleh dilihat; galat per antrian tidak menggagalkan yang lain. */
 async function getSummary(args) {
   const ctx = context(args);
@@ -380,10 +391,16 @@ async function getSummary(args) {
     QUEUES.filter((q) => q.visible(ctx.perms)).map(async (q) => {
       try {
         const items = await q.load(ctx);
-        return { key: q.key, label: q.label, count: items.length, error: null };
+        return {
+          key: q.key,
+          label: q.label,
+          count: items.length,
+          modules: countByModule(items),
+          error: null,
+        };
       } catch (err) {
         console.error(`Error my-work ${q.key}:`, err);
-        return { key: q.key, label: q.label, count: null, error: "Data belum dapat dimuat." };
+        return { key: q.key, label: q.label, count: null, modules: [], error: "Data belum dapat dimuat." };
       }
     }),
   );

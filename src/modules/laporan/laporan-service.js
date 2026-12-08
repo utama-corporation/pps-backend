@@ -17,6 +17,34 @@ const {
 } = require('./produktivitas/dashboard-produktifitas-pdf');
 const { buildMutasiHtml, renderMutasiPdf } = require('./mutasi/mutasi-pdf');
 const {
+  buildMutasiWashingHtml,
+  renderMutasiWashingPdf,
+} = require('./mutasi/mutasi-washing-pdf');
+const {
+  buildMutasiBrokerHtml,
+  renderMutasiBrokerPdf,
+} = require('./mutasi/mutasi-broker-pdf');
+const {
+  buildMutasiCrusherHtml,
+  renderMutasiCrusherPdf,
+} = require('./mutasi/mutasi-crusher-pdf');
+const {
+  buildMutasiGilinganHtml,
+  renderMutasiGilinganPdf,
+} = require('./mutasi/mutasi-gilingan-pdf');
+const {
+  buildMutasiMixerHtml,
+  renderMutasiMixerPdf,
+} = require('./mutasi/mutasi-mixer-pdf');
+const {
+  buildMutasiBarangJadiHtml,
+  renderMutasiBarangJadiPdf,
+} = require('./mutasi/mutasi-barang-jadi-pdf');
+const {
+  buildMutasiFurnitureWipHtml,
+  renderMutasiFurnitureWipPdf,
+} = require('./mutasi/mutasi-furniture-wip-pdf');
+const {
   buildMutasiBahanBakuHtml,
   renderMutasiBahanBakuPdf,
 } = require('./mutasi/mutasi-bahan-baku-pdf');
@@ -385,8 +413,162 @@ async function getMutasiResult(jenis, { tglAwal, tglAkhir }) {
   return { keys, rows, tglAwal: start, tglAkhir: end };
 }
 
+// Mutasi washing punya format sendiri: tabel mutasi + "Washing Produksi Input".
+async function getMutasiWashingPdf({ tglAwal, tglAkhir, username }) {
+  const start = parseDate(tglAwal, 'Tanggal awal');
+  const end = parseDate(tglAkhir, 'Tanggal akhir');
+  const [data, input] = await Promise.all([
+    mutasiUmum('washing', { tglAwal: start, tglAkhir: end }),
+    runSp('dbo.SP_PPSLapSubMutasiWashing', [
+      { name: 'TglAwal', type: sql.Date, value: start },
+      { name: 'TglAkhir', type: sql.Date, value: end },
+    ]),
+  ]);
+  const html = buildMutasiWashingHtml({
+    tglAwal: start,
+    tglAkhir: end,
+    rows: data.rows,
+    inputRows: input.rows,
+  });
+  return renderMutasiWashingPdf({ html, username });
+}
+
+// Mutasi broker: tabel mutasi + tabel "Input" + tabel "Waste".
+async function getMutasiBrokerPdf({ tglAwal, tglAkhir, username }) {
+  const start = parseDate(tglAwal, 'Tanggal awal');
+  const end = parseDate(tglAkhir, 'Tanggal akhir');
+  const params = [
+    { name: 'StartDate', type: sql.Date, value: start },
+    { name: 'EndDate', type: sql.Date, value: end },
+  ];
+  const [data, input, waste] = await Promise.all([
+    mutasiUmum('broker', { tglAwal: start, tglAkhir: end }),
+    runSp('dbo.SP_PPSLapSubMutasiBroker', params),
+    runSp('dbo.SP_PPSLapWasteMutasiBroker', params),
+  ]);
+  const html = buildMutasiBrokerHtml({
+    rows: data.rows,
+    inputRows: input.rows,
+    wasteRows: waste.rows,
+  });
+  return renderMutasiBrokerPdf({ html, username, tglAwal: start, tglAkhir: end });
+}
+
+// Mutasi crusher: tabel mutasi + tabel "Input" bonggolan.
+async function getMutasiCrusherPdf({ tglAwal, tglAkhir, username }) {
+  const start = parseDate(tglAwal, 'Tanggal awal');
+  const end = parseDate(tglAkhir, 'Tanggal akhir');
+  const [data, input] = await Promise.all([
+    mutasiUmum('crusher', { tglAwal: start, tglAkhir: end }),
+    runSp('dbo.SP_PPSLapSubMutasiCrusher', [
+      { name: 'StartDate', type: sql.Date, value: start },
+      { name: 'EndDate', type: sql.Date, value: end },
+    ]),
+  ]);
+  const html = buildMutasiCrusherHtml({
+    tglAwal: start,
+    tglAkhir: end,
+    rows: data.rows,
+    inputRows: input.rows,
+  });
+  return renderMutasiCrusherPdf({ html, username });
+}
+
+// Mutasi gilingan: tabel mutasi + tabel "Input" (bonggolan, crusher, reject).
+async function getMutasiGilinganPdf({ tglAwal, tglAkhir, username }) {
+  const start = parseDate(tglAwal, 'Tanggal awal');
+  const end = parseDate(tglAkhir, 'Tanggal akhir');
+  const [data, input] = await Promise.all([
+    mutasiUmum('gilingan', { tglAwal: start, tglAkhir: end }),
+    runSp('dbo.SP_PPSLapSubMutasiGilingan', [
+      { name: 'StartDate', type: sql.Date, value: start },
+      { name: 'EndDate', type: sql.Date, value: end },
+    ]),
+  ]);
+  const html = buildMutasiGilinganHtml({ rows: data.rows, inputRows: input.rows });
+  return renderMutasiGilinganPdf({ html, username, tglAwal: start, tglAkhir: end });
+}
+
+// Mutasi mixer: tabel mutasi + tabel input (BB, broker, gilingan, mixer).
+async function getMutasiMixerPdf({ tglAwal, tglAkhir, username }) {
+  const start = parseDate(tglAwal, 'Tanggal awal');
+  const end = parseDate(tglAkhir, 'Tanggal akhir');
+  const [data, input] = await Promise.all([
+    mutasiUmum('mixer', { tglAwal: start, tglAkhir: end }),
+    runSp('dbo.SP_PPSLapSubMutasiMixer', [
+      { name: 'StartDate', type: sql.Date, value: start },
+      { name: 'EndDate', type: sql.Date, value: end },
+    ]),
+  ]);
+  const html = buildMutasiMixerHtml({ rows: data.rows, inputRows: input.rows });
+  return renderMutasiMixerPdf({ html, username, tglAwal: start, tglAkhir: end });
+}
+
+// Mutasi barang jadi: tabel mutasi + tabel "Input" + tabel "Waste".
+async function getMutasiBarangJadiPdf({ tglAwal, tglAkhir, username }) {
+  const start = parseDate(tglAwal, 'Tanggal awal');
+  const end = parseDate(tglAkhir, 'Tanggal akhir');
+  const params = [
+    { name: 'StartDate', type: sql.Date, value: start },
+    { name: 'EndDate', type: sql.Date, value: end },
+  ];
+  const [data, input, waste] = await Promise.all([
+    mutasiUmum('barang-jadi', { tglAwal: start, tglAkhir: end }),
+    runSp('dbo.SP_PPSLapSubMutasiBarangJadi', params),
+    runSp('dbo.SP_PPSLapWasteMutasiBarangJadi', params),
+  ]);
+  const html = buildMutasiBarangJadiHtml({
+    rows: data.rows,
+    inputRows: input.rows,
+    wasteRows: waste.rows,
+  });
+  return renderMutasiBarangJadiPdf({ html, username, tglAwal: start, tglAkhir: end });
+}
+
+// Mutasi furniture WIP: tabel mutasi + tabel "Input" + tabel "Waste".
+async function getMutasiFurnitureWipPdf({ tglAwal, tglAkhir, username }) {
+  const start = parseDate(tglAwal, 'Tanggal awal');
+  const end = parseDate(tglAkhir, 'Tanggal akhir');
+  const params = [
+    { name: 'StartDate', type: sql.Date, value: start },
+    { name: 'EndDate', type: sql.Date, value: end },
+  ];
+  const [data, input, waste] = await Promise.all([
+    mutasiUmum('furniture-wip', { tglAwal: start, tglAkhir: end }),
+    runSp('dbo.SP_PPSLapSubMutasiFurnitureWIP', params),
+    runSp('dbo.SP_PPSLapWasteMutasiFurnitureWIP', params),
+  ]);
+  const html = buildMutasiFurnitureWipHtml({
+    rows: data.rows,
+    inputRows: input.rows,
+    wasteRows: waste.rows,
+  });
+  return renderMutasiFurnitureWipPdf({ html, username, tglAwal: start, tglAkhir: end });
+}
+
 async function getMutasiPdf({ jenis, tglAwal, tglAkhir, username }) {
   const key = String(jenis ?? '').trim();
+  if (key === 'washing') {
+    return getMutasiWashingPdf({ tglAwal, tglAkhir, username });
+  }
+  if (key === 'broker') {
+    return getMutasiBrokerPdf({ tglAwal, tglAkhir, username });
+  }
+  if (key === 'crusher') {
+    return getMutasiCrusherPdf({ tglAwal, tglAkhir, username });
+  }
+  if (key === 'gilingan') {
+    return getMutasiGilinganPdf({ tglAwal, tglAkhir, username });
+  }
+  if (key === 'mixer') {
+    return getMutasiMixerPdf({ tglAwal, tglAkhir, username });
+  }
+  if (key === 'barang-jadi') {
+    return getMutasiBarangJadiPdf({ tglAwal, tglAkhir, username });
+  }
+  if (key === 'furniture-wip') {
+    return getMutasiFurnitureWipPdf({ tglAwal, tglAkhir, username });
+  }
   const data = await getMutasiResult(key, { tglAwal, tglAkhir });
   const html = buildMutasiHtml({
     jenis: key,

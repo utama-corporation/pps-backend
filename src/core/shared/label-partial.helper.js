@@ -80,15 +80,14 @@ async function lockParentAndAvailablePcs(tx, category, noLabel) {
 }
 
 // Tandai parent fully-consumed (dipakai saat availablePcs habis dalam 1x scan).
-async function markParentFullyUsed(tx, category, noLabel) {
+// usageDate: tanggal dokumen pemakai; kalau kosong, pakai tanggal sekarang.
+async function markParentFullyUsed(tx, category, noLabel, usageDate = null) {
   const cfg = PARTIAL_CONFIG[category];
-  const res = await new sql.Request(tx).input(
-    "NoLabel",
-    sql.VarChar(50),
-    noLabel,
-  ).query(`
+  const res = await new sql.Request(tx)
+    .input("NoLabel", sql.VarChar(50), noLabel)
+    .input("UsageDate", sql.Date, usageDate).query(`
       UPDATE dbo.${cfg.parentTable}
-      SET DateUsage = GETDATE()
+      SET DateUsage = ISNULL(@UsageDate, GETDATE())
       WHERE ${cfg.parentColumn} = @NoLabel AND DateUsage IS NULL
     `);
   return res.rowsAffected?.[0] || 0;

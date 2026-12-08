@@ -50,7 +50,7 @@ exports.scanLabel = async (noBJJual, noLabelRaw, ctx, options = {}) => {
       sql.VarChar(13),
       no,
     ).query(`
-        SELECT NoBJJual, IsComplete
+        SELECT NoBJJual, Tanggal, IsComplete
         FROM dbo.BJJual_h WITH (UPDLOCK, HOLDLOCK)
         WHERE NoBJJual = @No
       `);
@@ -118,7 +118,10 @@ exports.scanLabel = async (noBJJual, noLabelRaw, ctx, options = {}) => {
       // label ini, tandai parent fully-consumed. Parent qty TIDAK dikurangi
       // (konvensi sama dengan barang jadi): sisa dihitung dari SUM partial.
       consumedPcs = parent.availablePcs;
-      const ok = (await markParentFullyUsed(tx, category, noLabel)) > 0;
+      // DateUsage mengikuti tanggal penjualan (BJJual_h.Tanggal), bukan
+      // tanggal scan.
+      const ok =
+        (await markParentFullyUsed(tx, category, noLabel, header.Tanggal)) > 0;
       if (!ok) {
         throw conflict(`Label ${noLabel} baru saja dipakai oleh proses lain`);
       }
