@@ -20,6 +20,10 @@ const { sql, poolPromise } = require("../../core/config/db");
 
 const CACHE_MS = 5 * 60 * 1000;
 
+// Target absolut default per metrik; sesuaikan di sini bila manajemen
+// menetapkan nilai lain. Metrik tanpa target memakai null.
+const TARGETS = { rendemen: 90, waste: 10 };
+
 const KPI_PERMS = {
   washing: "produksi_washing:read",
   broker: "produksi_broker:read",
@@ -47,6 +51,14 @@ function period(tanggal) {
   if (Number.isNaN(d.getTime())) return null;
   const from = new Date(d.getFullYear(), d.getMonth(), 1);
   return { from: ymd(from), to: ymd(d) };
+}
+
+/** Batas rentang bebas `from`–`to` (string YYYY-MM-DD); null bila tidak valid. */
+function rangePeriod(from, to) {
+  const f = new Date(`${from}T00:00:00`);
+  const t = new Date(`${to}T00:00:00`);
+  if (Number.isNaN(f.getTime()) || Number.isNaN(t.getTime()) || f > t) return null;
+  return { from: ymd(f), to: ymd(t), custom: true };
 }
 
 async function pool() {
@@ -106,8 +118,8 @@ async function loadWashing(p) {
     label: "Washing",
     unit: "kg",
     metrics: [
-      { key: "rendemen", label: "Rendemen", value: ratio(t.output, t.input), unit: "%", good: "high" },
-      { key: "waste", label: "Waste", value: ratio(waste, t.input), unit: "%", good: "low" },
+      { key: "rendemen", label: "Rendemen", value: ratio(t.output, t.input), unit: "%", good: "high", target: TARGETS.rendemen },
+      { key: "waste", label: "Waste", value: ratio(waste, t.input), unit: "%", good: "low", target: TARGETS.waste },
     ],
     input: t.input,
     output: t.output,
@@ -137,8 +149,8 @@ async function loadBroker(p) {
     label: "Broker",
     unit: "kg",
     metrics: [
-      { key: "rendemen", label: "Rendemen", value: ratio(t.output, t.input), unit: "%", good: "high" },
-      { key: "waste", label: "Waste", value: ratio(waste, t.input), unit: "%", good: "low" },
+      { key: "rendemen", label: "Rendemen", value: ratio(t.output, t.input), unit: "%", good: "high", target: TARGETS.rendemen },
+      { key: "waste", label: "Waste", value: ratio(waste, t.input), unit: "%", good: "low", target: TARGETS.waste },
     ],
     input: t.input,
     output: t.output,
@@ -147,11 +159,34 @@ async function loadBroker(p) {
 }
 
 async function loadMixer(p) {
-  const res = await (await pool())
-    .request()
-    .input("Tanggal", sql.Date, p.to)
-    .execute("sp_LapDashboardProduktifitas");
-  const raw = res.recordset || [];
+  const snapshot = async (asOf) => {
+    const res = await (await pool())
+      .request()
+      .input("Tanggal", sql.Date, asOf)
+      .execute("sp_LapDashboardProduktifitas");
+    return res.recordset || [];
+  };
+  // SP Mixer hanya menerima tanggal snapshot (MTD s.d. tanggal itu). Untuk
+  // rentang bebas dalam satu bulan: snapshot di `to` dikurangi snapshot di
+  // hari sebelum `from` (bila `from` bukan tanggal 1).
+  let raw;
+  if (p.custom) {
+    if (p.from.slice(0, 7) !== p.to.slice(0, 7)) {
+      throw Object.assign(new Error("Rentang Mixer harus dalam satu bulan."), { status: 400 });
+    }
+    raw = await snapshot(p.to);
+    if (p.from.slice(8) !== "01") {
+      const prev = new Date(`${p.from}T00:00:00`);
+      prev.setDate(prev.getDate() - 1);
+      const before = await snapshot(ymd(prev));
+      raw = [
+        ...raw,
+        ...before.map((r) => ({ ...r, Total: -num(r.Total) })),
+      ];
+    }
+  } else {
+    raw = await snapshot(p.to);
+  }
   const sumOf = (tipe, grup) =>
     raw
       .filter((r) => String(r.tipe).toUpperCase() === tipe && r.Grup === grup)
@@ -166,7 +201,7 @@ async function loadMixer(p) {
     label: "Mixer",
     unit: "kg",
     metrics: [
-      { key: "rendemen", label: "Rendemen", value: ratio(output, input), unit: "%", good: "high" },
+      { key: "rendemen", label: "Rendemen", value: ratio(output, input), unit: "%", good: "high", target: TARGETS.rendemen },
     ],
     input: round(input),
     output: round(output),
@@ -261,11 +296,12 @@ function clearCache() {
 }
 
 /**
- * KPI bulan berjalan s.d. `tanggal` untuk KPI yang boleh dilihat. Galat per
- * KPI tidak menggagalkan yang lain. Mengembalikan null bila tanggal tidak valid.
+ * KPI untuk periode `tanggal` (MTD) atau rentang bebas `from`–`to`, untuk
+ * KPI yang boleh dilihat. Galat per KPI tidak menggagalkan yang lain.
+ * Mengembalikan null bila tanggal tidak valid.
  */
-async function getKpi({ tanggal, permissions }) {
-  const p = period(tanggal);
+async function getKpi({ tanggal, from, to, permissions }) {
+  const p = from && to ? rangePeriod(from, to) : period(tanggal);
   if (!p) return null;
   const perms = new Set(permissions || []);
   const keys = Object.keys(LOADERS).filter((k) => can(perms, k));
@@ -275,11 +311,17 @@ async function getKpi({ tanggal, permissions }) {
         return await cached(k, p);
       } catch (err) {
         console.error(`Error kpi ${k}:`, err);
-        return { key: k, label: k, error: "Data belum dapat dimuat.", metrics: [], rows: [] };
+        return {
+          key: k,
+          label: k,
+          error: err.status ? err.message : "Data belum dapat dimuat.",
+          metrics: [],
+          rows: [],
+        };
       }
     }),
   );
   return { from: p.from, to: p.to, generated_at: new Date().toISOString(), kpis };
 }
 
-module.exports = { getKpi, period, ratio, clearCache, KPI_PERMS };
+module.exports = { getKpi, period, rangePeriod, ratio, clearCache, KPI_PERMS };

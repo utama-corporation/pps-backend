@@ -112,3 +112,61 @@ test("a failing KPI reports an error without breaking the others", async () => {
   expect(broker.error).toBeTruthy();
   expect(r.kpis.find((k) => k.key === "washing").error).toBeUndefined();
 });
+
+test("rentang bebas from/to dipakai loader dan target terkirim", async () => {
+  const r = await service.getKpi({
+    from: "2026-11-10",
+    to: "2026-11-22",
+    permissions: ["*"],
+  });
+  expect(r.from).toBe("2026-11-10");
+  expect(r.to).toBe("2026-11-22");
+  const by = Object.fromEntries(r.kpis.map((k) => [k.key, k]));
+  const wash = mockCalls.find((c) => c.name === "SP_LapProduktivitasWashing");
+  expect(wash.inputs).toEqual({ StartDate: "2026-11-10", EndDate: "2026-11-22" });
+  expect(by.washing.metrics.find((m) => m.key === "rendemen").target).toBe(90);
+  expect(by.washing.metrics.find((m) => m.key === "waste").target).toBe(10);
+  expect(by.mixer.error).toBeUndefined();
+});
+
+test("mixer rentang lintas bulan menjadi error blok, KPI lain tetap jalan", async () => {
+  const r = await service.getKpi({
+    from: "2026-10-15",
+    to: "2026-11-10",
+    permissions: ["*"],
+  });
+  const by = Object.fromEntries(r.kpis.map((k) => [k.key, k]));
+  expect(by.mixer.error).toContain("satu bulan");
+  expect(by.washing.error).toBeUndefined();
+  expect(service.rangePeriod("2026-11-07", "2026-11-01")).toBeNull();
+});
+
+describe("controller kpi", () => {
+  const ctrl = require("../kpi-controller");
+  const res = () => ({
+    code: 200,
+    status(c) { this.code = c; return this; },
+    json(b) { this.body = b; return this; },
+  });
+
+  test("from/to tidak lengkap ditolak 400", async () => {
+    const r = res();
+    await ctrl.kpi({ query: { from: "2026-11-01" }, userPermissions: new Set() }, r);
+    expect(r.code).toBe(400);
+    expect(r.body.message).toContain("from/to");
+  });
+
+  test("rentang kustom valid mengembalikan payload", async () => {
+    const r = res();
+    await ctrl.kpi(
+      {
+        query: { from: "2026-11-10", to: "2026-11-22" },
+        userPermissions: new Set(["*"]),
+      },
+      r,
+    );
+    expect(r.body.success).toBe(true);
+    expect(r.body.data.from).toBe("2026-11-10");
+    expect(r.body.data.to).toBe("2026-11-22");
+  });
+});

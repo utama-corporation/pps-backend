@@ -91,6 +91,7 @@ describe("getHome dashboard PPS", () => {
     const domains = Object.fromEntries(data.domains.map((d) => [d.key, d]));
     expect(domains.produksi.primary.value).toBe(10 + 11 + 12 + 30 + 14 + 15 + 16 + 17 + 18 + 19);
     expect(domains.produksi.delta.direction).toBe("up");
+    expect(domains.produksi.delta.good).toBe("up");
     expect(domains.produksi.delta.value).toBe(100);
     expect(domains.produksi.secondary[0].value).toBe(10);
     expect(domains.produksi.depts).toHaveLength(10);
@@ -102,13 +103,27 @@ describe("getHome dashboard PPS", () => {
       { label: "Idle", value: 10, unit: "mesin" },
     ]);
     expect(data.activity).toEqual([
-      { key: "bongkar_susun", label: "Bongkar Susun", value: 4, error: null },
-      { key: "sortir_reject", label: "Sortir Reject", value: 2, error: null },
+      {
+        key: "bongkar_susun",
+        label: "Bongkar Susun",
+        value: 4,
+        error: null,
+        route: "/shell/bongkar-susun",
+      },
+      {
+        key: "sortir_reject",
+        label: "Sortir Reject",
+        value: 2,
+        error: null,
+        route: "/shell/sortir-reject",
+      },
     ]);
     expect(data.trend).toEqual([
       { date: "2026-11-10", produksi: 5, penjualan: 2 },
       { date: "2026-11-11", produksi: 7, penjualan: 3 },
     ]);
+    // Mock mengembalikan recordset yang sama untuk periode pembanding.
+    expect(data.trend_prev).toEqual(data.trend);
   });
 
   test("izin terbatas: hanya departemen berizin yang ikut dijumlah", async () => {
@@ -143,6 +158,21 @@ describe("getHome dashboard PPS", () => {
     expect(domains.mesin).toBeDefined();
     expect(data.activity[0].value).toBe(4);
     expect(data.trend).toBeDefined();
+  });
+
+  test("rentang kustom from/to memakai periode pembanding sepanjang sama", async () => {
+    const data = await service.getHome({
+      permissions: ["*"],
+      from: "2026-11-01",
+      to: "2026-11-07",
+      today: new Date(2026, 10, 19),
+    });
+    expect(data.range_days).toBe(7);
+    expect(data.from).toBe("2026-11-01");
+    expect(data.to).toBe("2026-11-07");
+    expect(data.prev_from).toBe("2026-10-25");
+    expect(data.prev_to).toBe("2026-10-31");
+    expect(service.customPeriods("2026-11-01", "2026-11-07").rangeDays).toBe(7);
   });
 
   test("periods & pct", () => {
@@ -198,6 +228,38 @@ describe("controller home", () => {
     await ctrl.home({ query: { range: "5" }, userPermissions: new Set() }, r);
     expect(r.code).toBe(400);
     expect(r.body.message).toContain("range");
+  });
+
+  test("from/to tidak lengkap atau terbalik ditolak 400", async () => {
+    const r1 = res();
+    await ctrl.home(
+      { query: { from: "2026-11-01" }, userPermissions: new Set() },
+      r1,
+    );
+    expect(r1.code).toBe(400);
+    const r2 = res();
+    await ctrl.home(
+      {
+        query: { from: "2026-11-07", to: "2026-11-01" },
+        userPermissions: new Set(),
+      },
+      r2,
+    );
+    expect(r2.code).toBe(400);
+  });
+
+  test("rentang kustom valid mengembalikan payload", async () => {
+    const r = res();
+    await ctrl.home(
+      {
+        query: { from: "2026-11-01", to: "2026-11-07" },
+        userPermissions: new Set(["*"]),
+      },
+      r,
+    );
+    expect(r.body.success).toBe(true);
+    expect(r.body.data.from).toBe("2026-11-01");
+    expect(r.body.data.to).toBe("2026-11-07");
   });
 
   test("range valid mengembalikan payload", async () => {

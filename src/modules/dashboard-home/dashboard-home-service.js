@@ -58,6 +58,33 @@ function periods(range, today = new Date()) {
   };
 }
 
+const parseYmd = (s) => {
+  const [y, m, d] = String(s).split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/** Periode berjalan bebas `from`–`to` dan pembanding sepanjang yang sama. */
+function customPeriods(from, to, today = new Date()) {
+  const f = parseYmd(from);
+  const t = parseYmd(to);
+  const len =
+    Math.round(
+      (new Date(t.getFullYear(), t.getMonth(), t.getDate()) -
+        new Date(f.getFullYear(), f.getMonth(), f.getDate())) /
+        86400000,
+    ) + 1;
+  const prevTo = addDays(f, -1);
+  const prevFrom = addDays(prevTo, -(len - 1));
+  return {
+    today: ymd(today),
+    from: ymd(f),
+    to: ymd(t),
+    prevFrom: ymd(prevFrom),
+    prevTo: ymd(prevTo),
+    rangeDays: len,
+  };
+}
+
 /** Persen perubahan; null bila pembanding nol/kosong. */
 function pct(cur, prev) {
   const c = Number(cur) || 0;
@@ -66,10 +93,17 @@ function pct(cur, prev) {
   return Math.round(((c - p) / p) * 1000) / 10;
 }
 
-const delta = (value, unit) =>
+// `good` = arah yang dianggap baik ('up'|'down'); frontend mewarnai pill
+// berdasarkan arah-vs-good, bukan selalu naik=hijau.
+const delta = (value, unit, good = "up") =>
   value === null || value === undefined
     ? null
-    : { value, unit, direction: value > 0 ? "up" : value < 0 ? "down" : "flat" };
+    : {
+        value,
+        unit,
+        direction: value > 0 ? "up" : value < 0 ? "down" : "flat",
+        good,
+      };
 
 const round = (v, n = 2) => {
   const f = 10 ** n;
@@ -218,6 +252,8 @@ const SOURCES = {
   produksi: produksiCounts,
   penjualan: penjualanCounts,
   trend,
+  // Seri yang sama untuk periode pembanding (garis putus-putus di frontend).
+  trendPrev: async (p, allowed) => trend({ from: p.prevFrom, to: p.prevTo }, allowed),
   bongkarSusun: bongkarSusunToday,
   sortirReject: sortirRejectToday,
   mesin: mesinCounts,
@@ -228,7 +264,7 @@ const SOURCES = {
 const cache = new Map();
 
 function cached(name, range, p, extra, now = Date.now()) {
-  const key = `${name}:${range}:${p.today}`;
+  const key = `${name}:${p.from}:${p.to}:${p.today}`;
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_MS) return hit.promise;
   const promise = SOURCES[name](p, extra);
@@ -314,9 +350,10 @@ function mesinDomain(raw) {
   };
 }
 
-async function getHome({ permissions, range, today = new Date() }) {
+async function getHome({ permissions, range, from, to, today = new Date() }) {
   const perms = new Set(permissions || []);
-  const p = periods(range, today);
+  const p = from && to ? customPeriods(from, to, today) : periods(range, today);
+  const effectiveRange = from && to ? p.rangeDays : range;
 
   const canProduksi = DEPTS.some((d) => can(perms, d.perm));
   const canPenjualan = can(perms, "penjualan:read");
@@ -324,6 +361,7 @@ async function getHome({ permissions, range, today = new Date() }) {
     produksi: canProduksi,
     penjualan: canPenjualan,
     trend: canProduksi || canPenjualan,
+    trendPrev: canProduksi || canPenjualan,
     bongkarSusun: true,
     sortirReject: true,
     mesin: true,
@@ -332,7 +370,9 @@ async function getHome({ permissions, range, today = new Date() }) {
 
   const names = Object.keys(need).filter((n) => need[n]);
   const results = Object.fromEntries(
-    await Promise.all(names.map(async (n) => [n, await safe(n, range, p, allowed)])),
+    await Promise.all(
+      names.map(async (n) => [n, await safe(n, effectiveRange, p, allowed)]),
+    ),
   );
 
   const domains = [];
@@ -355,6 +395,7 @@ async function getHome({ permissions, range, today = new Date() }) {
       label: "Bongkar Susun",
       value: results.bongkarSusun.data,
       error: results.bongkarSusun.error || null,
+      route: "/shell/bongkar-susun",
     });
   }
   if (results.sortirReject) {
@@ -363,11 +404,12 @@ async function getHome({ permissions, range, today = new Date() }) {
       label: "Sortir Reject",
       value: results.sortirReject.data,
       error: results.sortirReject.error || null,
+      route: "/shell/sortir-reject",
     });
   }
 
   return {
-    range_days: range,
+    range_days: effectiveRange,
     from: p.from,
     to: p.to,
     prev_from: p.prevFrom,
@@ -375,9 +417,10 @@ async function getHome({ permissions, range, today = new Date() }) {
     generated_at: new Date().toISOString(),
     domains,
     trend: need.trend ? results.trend.data : null,
+    trend_prev: need.trend ? results.trendPrev.data : null,
     trend_error: need.trend ? results.trend.error || null : null,
     activity,
   };
 }
 
-module.exports = { getHome, periods, pct, RANGES, clearCache };
+module.exports = { getHome, periods, customPeriods, pct, RANGES, clearCache };
