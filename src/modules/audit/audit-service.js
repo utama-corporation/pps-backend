@@ -2,6 +2,7 @@
 
 const { sql, poolPromise } = require("../../core/config/db");
 const { badReq } = require("../../core/utils/http-error");
+const { getBahanBakuPalletHistory, isBahanBakuDocument } = require("./bahan-baku-pallet-history");
 const {
   MODULE_CONFIG,
   detectModuleFromPrefix,
@@ -75,6 +76,8 @@ async function getDocumentHistory({ module, documentNo }) {
   if (!docNo) {
     throw badReq("Document number wajib diisi");
   }
+
+  if (!module && isBahanBakuDocument(docNo)) return getBahanBakuPalletHistory(docNo);
 
   let moduleKey = module ? String(module).toLowerCase().trim() : null;
 

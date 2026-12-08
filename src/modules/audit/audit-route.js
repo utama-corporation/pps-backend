@@ -6,6 +6,7 @@ const verifyToken = require("../../core/middleware/verify-token");
 const attachPermissions = require("../../core/middleware/attach-permissions");
 const requirePermission = require("../../core/middleware/require-permission");
 const ctrl = require("./audit-controller");
+const { isBahanBakuDocument } = require("./bahan-baku-pallet-history");
 
 router.use(verifyToken, attachPermissions);
 
@@ -36,7 +37,10 @@ router.get(
  */
 router.get(
   "/:documentNo/history",
-  requirePermission("label_washing:read"),
+  (req, res, next) => {
+    const isBahanBaku = isBahanBakuDocument(req.params.documentNo.trim());
+    return requirePermission(isBahanBaku ? "label_bahanbaku:read" : "label_washing:read")(req, res, next);
+  },
   ctrl.getDocumentHistory,
 );
 
