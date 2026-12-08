@@ -11,6 +11,16 @@ jest.mock("../../../core/config/db", () => {
       if (mockFailSO) return Promise.reject(new Error("boom"));
       return Promise.resolve({ recordset: [{ no: "SO.01", tgl: "2026-11-20" }] });
     }
+    if (q.includes("FROM dbo.PermintaanSparepart_h s")) {
+      return Promise.resolve({
+        recordset: [
+          { NoPermintaan: "SPRT/12/26/0002", Tanggal: "2026-12-08", NoRetur: "RT.02", Status: "DITOLAK",
+            NamaPembeli: "Toko B", CreateBy: "admin", RejectedBy: "sc", CatatanTolak: "Qty salah", jumlahItem: 1, totalQty: 2 },
+          { NoPermintaan: "SPRT/12/26/0001", Tanggal: "2026-12-07", NoRetur: "RT.01", Status: "MENUNGGU",
+            NamaPembeli: "Toko A", CreateBy: "admin", jumlahItem: 1, totalQty: 1 },
+        ],
+      });
+    }
     if (q.includes("BJReturV3Item_d")) {
       return Promise.resolve({
         recordset: [{ no: "RT.01", IdItem: 1, kategori: "barangjadi", pcs: 5, pickupPcs: 2, nama: "Kursi A", Remark: "" }],
@@ -77,8 +87,9 @@ test("summary lists every queue for a super admin with counts", async () => {
     ["stock_opname", 1],
     ["spk_open", 1],
     ["retur_diganti", 1],
+    ["permintaan_sparepart", 2],
   ]);
-  expect(s.total).toBe(7);
+  expect(s.total).toBe(9);
 });
 
 test("mockQueries are scoped to the token username and permitted sources only", async () => {
@@ -138,7 +149,7 @@ test("a failing queue reports an error without breaking the others", async () =>
   const so = s.queues.find((q) => q.key === "stock_opname");
   expect(so.count).toBeNull();
   expect(so.error).toBeTruthy();
-  expect(s.total).toBe(6);
+  expect(s.total).toBe(8);
 });
 
 test("antrian retur diganti hanya untuk permission retur:view_diganti", async () => {
@@ -157,4 +168,22 @@ test("antrian retur diganti hanya untuk permission retur:view_diganti", async ()
   expect(res.items[0].items).toEqual([
     { nama: "Kursi A", kategori: "Barang Jadi", pcs: 5, pickupPcs: 2, sisaPcs: 3, remark: "" },
   ]);
+});
+
+test("antrian permintaan sparepart: izin request/approve, menunggu approval di atas", async () => {
+  const tanpa = { username: "nancy", permissions: ["retur:view_diganti"], now };
+  expect((await service.getSummary(tanpa)).queues.map((q) => q.key)).not.toContain("permintaan_sparepart");
+
+  const res = await service.getItems({
+    key: "permintaan_sparepart",
+    username: "sc",
+    permissions: ["sparepart:approve"],
+    now,
+  });
+  expect(res.items.map((i) => [i.no, i.status, i.module])).toEqual([
+    ["SPRT/12/26/0001", "MENUNGGU", "permintaan-sparepart"],
+    ["SPRT/12/26/0002", "DITOLAK", "permintaan-sparepart"],
+  ]);
+  expect(res.items[1].meta).toContainEqual({ label: "Catatan", value: "Qty salah" });
+  expect(res.items[0].noRetur).toBe("RT.01");
 });

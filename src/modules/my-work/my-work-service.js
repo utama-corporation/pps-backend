@@ -16,10 +16,14 @@
  *  - spk_open         : SPK Produksi Barang Jadi berstatus OPEN
  *  - retur_diganti    : Retur V3 berstatus DIGANTI yang belum selesai;
  *                       hanya untuk permission retur:view_diganti
+ *  - permintaan_sparepart : permintaan sparepart retur yang belum selesai
+ *                       (menunggu approval / siap diserahkan / ditolak);
+ *                       untuk sparepart:request atau sparepart:approve
  * ==========================================================*/
 
 const { sql, poolPromise } = require("../../core/config/db");
 const { deriveProduksiStatus } = require("../../core/utils/produksi-status");
+const sparepart = require("../permintaan-sparepart/permintaan-sparepart-service");
 
 const LABEL_DAYS = 30;
 const SO_DAYS = 14;
@@ -58,6 +62,7 @@ const LABELS = [
 const SO_PERM = "stockopname:read";
 const SPK_PERM = "datamasterplanning:read";
 const RETUR_DIGANTI_PERM = "retur:view_diganti";
+const SPAREPART_PERMS = ["sparepart:request", "sparepart:approve"];
 
 const can = (perms, p) => perms.has("*") || perms.has(p);
 
@@ -282,6 +287,49 @@ async function loadReturDiganti() {
     .sort(byDateDesc);
 }
 
+const SPAREPART_STATUS = {
+  MENUNGGU: { order: 0, title: "Menunggu approval" },
+  DISETUJUI: { order: 1, title: "Disetujui, siap diserahkan" },
+  DITOLAK: { order: 2, title: "Ditolak, perlu diperbaiki" },
+};
+
+async function loadPermintaanSparepart() {
+  const rows = await sparepart.listOpen();
+  const ymdOf = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d ? String(d).slice(0, 10) : "");
+  return rows
+    .map((r) => {
+      const st = SPAREPART_STATUS[r.Status] || { order: 9, title: r.Status };
+      const meta = [
+        { label: "Status", value: st.title },
+        { label: "No retur", value: r.NoRetur || "-" },
+        { label: "Pembeli", value: r.NamaPembeli || "-" },
+        { label: "Tanggal", value: ymdOf(r.Tanggal) || "-" },
+        { label: "Item", value: `${r.jumlahItem} item · ${r.totalQty} pcs` },
+        { label: "Dibuat oleh", value: r.CreateBy || "-" },
+      ];
+      if (r.Keterangan) meta.push({ label: "Keterangan", value: r.Keterangan });
+      if (r.Status === "DISETUJUI" && r.ApprovedBy) meta.push({ label: "Disetujui", value: r.ApprovedBy });
+      if (r.Status === "DITOLAK") {
+        meta.push({ label: "Ditolak oleh", value: r.RejectedBy || "-" });
+        meta.push({ label: "Catatan", value: r.CatatanTolak || "-" });
+      }
+      return {
+        id: `sprt:${r.NoPermintaan}`,
+        no: r.NoPermintaan,
+        title: st.title,
+        subtitle: [r.NoRetur, r.NamaPembeli].filter(Boolean).join(" · "),
+        date: ymdOf(r.Tanggal),
+        module: "permintaan-sparepart",
+        status: r.Status,
+        noRetur: r.NoRetur,
+        meta,
+        _order: st.order,
+      };
+    })
+    .sort((a, b) => a._order - b._order || byDateDesc(a, b))
+    .map(({ _order, ...item }) => item);
+}
+
 const QUEUES = [
   {
     key: "produksi_pending",
@@ -312,6 +360,12 @@ const QUEUES = [
     label: "Retur Diganti",
     visible: (perms) => can(perms, RETUR_DIGANTI_PERM),
     load: loadReturDiganti,
+  },
+  {
+    key: "permintaan_sparepart",
+    label: "Permintaan Sparepart",
+    visible: (perms) => SPAREPART_PERMS.some((p) => can(perms, p)),
+    load: loadPermintaanSparepart,
   },
 ];
 
