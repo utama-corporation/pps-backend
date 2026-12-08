@@ -109,8 +109,14 @@ const mstUserRoutes = require("./modules/mst-user/mst-user-route");
 const app = express();
 
 // 🌍 Global middleware
-app.use(express.json({ limit: "10mb" }));
+// strict:false agar body literal `null` dari client lama (POST tanpa body
+// yang ter-encode "null") tidak ditolak SyntaxError oleh body-parser.
+app.use(express.json({ limit: "10mb", strict: false }));
 app.use(bodyParser.urlencoded({ extended: true }));
+app.use((req, res, next) => {
+  if (req.body === null) req.body = {};
+  next();
+});
 
 // 🩺 Health check
 app.get("/health", (req, res) => {
