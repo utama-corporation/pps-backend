@@ -374,7 +374,7 @@ function buildMutasiHtml({ jenis, tglAwal, tglAkhir, keys, rows }) {
   }
   table.data td { padding: 4px 5px; border: 1px solid #e2e8f0; }
   table.data tr { page-break-inside: avoid; }
-  table.data tbody tr:nth-child(even) td { background: #f8fafc; }
+  table.data tbody tr:nth-child(even) td { background: #f1f5f9; }
   table.detail { font-size: 7.5px; }
   table.detail th { font-size: 7px; padding: 4px 3px; }
   table.detail td { padding: 3px 4px; }

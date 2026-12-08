@@ -92,6 +92,14 @@ test("summary lists every queue for a super admin with counts", async () => {
   expect(s.total).toBe(9);
 });
 
+test("summary breaks each queue down per module", async () => {
+  const s = await service.getSummary({ username: "nancy", permissions: ALL, now });
+  expect(s.queues[0].modules).toEqual([
+    { module: "mixer", label: "Produksi Mixer", count: 1 },
+    { module: "washing", label: "Produksi Washing", count: 1 },
+  ]);
+});
+
 test("mockQueries are scoped to the token username and permitted sources only", async () => {
   await service.getSummary({
     username: "nancy",
