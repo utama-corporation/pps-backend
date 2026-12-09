@@ -317,7 +317,16 @@ function normalizePayload(body) {
   return { mainKategoriId, mainOutputId, inputs, secondarys };
 }
 
-async function assertSecondaryIsWaste(pool, secondarys) {
+// Khusus washing: satu baris berkategori washing diperbolehkan sebagai output
+// utama ke-2. Baris lainnya wajib kategori Waste.
+async function assertSecondaryIsWaste(pool, mainKategoriId, rows) {
+  const kategoriMap = await loadKategoriMap(pool, [mainKategoriId]);
+  const mainKode = String(kategoriMap[mainKategoriId]?.KodeKategori || '').toLowerCase();
+  const isCoOutput = (row) => mainKode === 'washing' && row.kategoriId === mainKategoriId;
+  if (rows.filter(isCoOutput).length > 1) {
+    throw badReq('Output utama ke-2 maksimal 1 jenis');
+  }
+  const secondarys = rows.filter((row) => !isCoOutput(row));
   const ids = cleanIds(secondarys.map((row) => row.kategoriId));
   if (!ids.length) return;
   const result = await pool.request().query(`
@@ -398,7 +407,7 @@ async function insertRows(tx, idFormula, payload) {
 async function create(body) {
   const payload = normalizePayload(body);
   const pool = await poolPromise;
-  await assertSecondaryIsWaste(pool, payload.secondarys);
+  await assertSecondaryIsWaste(pool, payload.mainKategoriId, payload.secondarys);
 
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -426,7 +435,7 @@ async function update(body) {
   if (!idFormula) throw notFound('Formula tidak ditemukan');
 
   const pool = await poolPromise;
-  await assertSecondaryIsWaste(pool, payload.secondarys);
+  await assertSecondaryIsWaste(pool, payload.mainKategoriId, payload.secondarys);
 
   const tx = new sql.Transaction(pool);
   await tx.begin();

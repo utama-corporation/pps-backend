@@ -1907,6 +1907,21 @@ async function getFormulaInputsByNoProduksi(noProduksi) {
         ]
       : [];
 
+  // Output utama ke-2: baris MstFormulaOutput berkategori washing.
+  const coRes = await pool
+    .request()
+    .input("OutputId", sql.Int, outputId || 0).query(`
+      SELECT mw.IdWashing AS idJenis, mw.Nama AS namaJenis
+      FROM dbo.MstFormulaOutput o WITH (NOLOCK)
+      INNER JOIN dbo.MstKategori k WITH (NOLOCK)
+        ON k.IdKategori = o.MainOutputKategoriId
+       AND k.IdKategori = o.SecondaryOutputKategoriId
+       AND LOWER(k.KodeKategori) = 'washing'
+      INNER JOIN dbo.MstWashing mw WITH (NOLOCK)
+        ON mw.IdWashing = o.SecondaryOutputId
+      WHERE o.MainOutputId = @OutputId;
+    `);
+
   return {
     noProduksi: no,
     ...(await getFormulaInputsByCategory({
@@ -1914,6 +1929,7 @@ async function getFormulaInputsByNoProduksi(noProduksi) {
       outputCategory: "washing",
       outputs: normalizedOutputs,
     })),
+    coOutputs: coRes.recordset || [],
   };
 }
 

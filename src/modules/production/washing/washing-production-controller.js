@@ -705,6 +705,7 @@ async function getFormulaInputsByNoProduksi(req, res) {
       outputCategory: result.outputCategory ?? null,
       outputCategoryId: result.outputCategoryId ?? null,
       outputPrefixLabel: result.outputPrefixLabel ?? null,
+      coOutputs: result.coOutputs ?? [],
       outputs: Array.isArray(result.outputs)
         ? result.outputs.map((item) => ({
             idJenis: item.idJenis ?? null,
