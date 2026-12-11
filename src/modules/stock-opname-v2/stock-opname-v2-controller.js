@@ -477,7 +477,7 @@ async function insertHasilHandler(req, res) {
   if (requestId) res.setHeader("x-request-id", requestId);
 
   const { stockOpnameNo } = req.params;
-  const { labelNo, blok, locationId } = req.body || {};
+  const { labelNo, blok, locationId, inputSource } = req.body || {};
 
   console.log(
     "Insert stock-opname hasil | Username:",
@@ -498,6 +498,7 @@ async function insertHasilHandler(req, res) {
       labelNo,
       blok,
       locationId,
+      inputSource,
       ctx: {
         actorId,
         actorUsername,
@@ -505,6 +506,9 @@ async function insertHasilHandler(req, res) {
         bypassLokasiCheck:
           req.userPermissions?.has("*") ||
           req.userPermissions?.has("stockopname:create"),
+        canManualInput:
+          req.userPermissions?.has("*") ||
+          req.userPermissions?.has("stockopname:manual-input"),
       },
     });
 

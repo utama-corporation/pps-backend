@@ -52,7 +52,8 @@ function seedCrossWarehouse({ beforeGroup, targetGroup }) {
       ],
     })
     .mockResolvedValueOnce({ recordset: [] }) // sp_set_session_context
-    .mockResolvedValueOnce({ rowsAffected: [1] });
+    .mockResolvedValueOnce({ rowsAffected: [1] })
+    .mockResolvedValueOnce({ recordset: [{ KodeLokasi: "B27" }] }); // lookup KodeLokasi tujuan
 }
 
 // labelCode, idLokasi, blok tujuan, idUsername
@@ -70,7 +71,9 @@ describe("updateLabelLocation — pengecualian lintas warehouse untuk warehouse 
 
     expect(res.success).toBe(true);
     expect(res.code).toBeUndefined();
-    expect(mQuery).toHaveBeenCalledTimes(7); // termasuk lookup grup + audit context + UPDATE
+    expect(res.message).toContain("B27"); // pesan sukses memakai KodeLokasi tujuan
+    expect(res.updated.afterKodeLokasi).toBe("B27");
+    expect(mQuery).toHaveBeenCalledTimes(8); // termasuk lookup grup + audit context + UPDATE + lookup KodeLokasi
   });
 
   test("tolak (CROSS_WAREHOUSE_NOT_ALLOWED) bila grup berbeda", async () => {
@@ -108,12 +111,13 @@ describe("updateLabelLocation — pengecualian lintas warehouse untuk warehouse 
       .mockResolvedValueOnce({ recordset: [] })
       .mockResolvedValueOnce({ recordset: [{ IdWarehouse: 1 }] }) // tujuan = warehouse yang sama
       .mockResolvedValueOnce({ recordset: [] }) // sp_set_session_context
-      .mockResolvedValueOnce({ rowsAffected: [1] }); // langsung UPDATE
+      .mockResolvedValueOnce({ rowsAffected: [1] }) // langsung UPDATE
+      .mockResolvedValueOnce({ recordset: [{ KodeLokasi: "B27" }] }); // lookup KodeLokasi tujuan
 
     const res = await updateLabelLocation(...ARGS);
 
     expect(res.success).toBe(true);
-    expect(mQuery).toHaveBeenCalledTimes(6); // tidak ada query ke-6 (MstWarehouse)
+    expect(mQuery).toHaveBeenCalledTimes(7); // tidak ada lookup grup, tapi ada lookup KodeLokasi
   });
 
   test("audit context (actor + requestId) di-set sebelum UPDATE agar Actor di AuditTrail benar", async () => {
@@ -123,7 +127,8 @@ describe("updateLabelLocation — pengecualian lintas warehouse untuk warehouse 
       .mockResolvedValueOnce({ recordset: [] })
       .mockResolvedValueOnce({ recordset: [{ IdWarehouse: 1 }] })
       .mockResolvedValueOnce({ recordset: [] }) // sp_set_session_context
-      .mockResolvedValueOnce({ rowsAffected: [1] });
+      .mockResolvedValueOnce({ rowsAffected: [1] })
+      .mockResolvedValueOnce({ recordset: [{ KodeLokasi: "B27" }] });
 
     await updateLabelLocation("B.0000000001", 7, "B2", 99, "user99", "req-abc");
 

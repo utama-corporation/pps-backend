@@ -85,6 +85,8 @@ async function getLabelByIdBonggolan(idBonggolan) {
         b.DateCreate,
         b.Blok,
         b.IdLokasi,
+        (SELECT TOP 1 ml.KodeLokasi FROM dbo.MstLokasi ml
+          WHERE ml.Blok = b.Blok AND ml.IdLokasi = b.IdLokasi) AS KodeLokasi,
         ISNULL(b.Berat, 0) AS BeratSisa
       FROM dbo.Bonggolan b
       WHERE b.IdBonggolan = @IdBonggolan
@@ -97,7 +99,7 @@ async function getLabelByIdBonggolan(idBonggolan) {
     Label: r.Label,
     ...(r.DateCreate && { DateCreate: r.DateCreate }),
     ...(r.Blok && r.Blok.trim()
-      ? { Lokasi: `${r.Blok}${r.IdLokasi ?? ""}` }
+      ? { Lokasi: `${(r.KodeLokasi && String(r.KodeLokasi).trim()) || `${r.Blok}${r.IdLokasi ?? ""}`}` }
       : {}),
     BeratSisa: Number(
       (typeof r.BeratSisa === "number"

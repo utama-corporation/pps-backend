@@ -130,6 +130,8 @@ async function getLabelByIdFurnitureWip(idFurnitureWip) {
           f.DateCreate,
           f.Blok,
           f.IdLokasi,
+          (SELECT TOP 1 ml.KodeLokasi FROM dbo.MstLokasi ml
+            WHERE ml.Blok = f.Blok AND ml.IdLokasi = f.IdLokasi) AS KodeLokasi,
           CASE
             WHEN f.IsPartial = 1 THEN
               CASE
@@ -151,6 +153,7 @@ async function getLabelByIdFurnitureWip(idFurnitureWip) {
         DateCreate,
         Blok,
         IdLokasi,
+        KodeLokasi,
         Pcs,
         Berat
       FROM EffectiveLabel
@@ -163,7 +166,7 @@ async function getLabelByIdFurnitureWip(idFurnitureWip) {
     Label: r.Label,
     ...(r.DateCreate && { DateCreate: r.DateCreate }),
     ...(r.Blok && r.Blok.trim()
-      ? { Lokasi: `${r.Blok}${r.IdLokasi ?? ""}` }
+      ? { Lokasi: `${(r.KodeLokasi && String(r.KodeLokasi).trim()) || `${r.Blok}${r.IdLokasi ?? ""}`}` }
       : {}),
     Pcs: typeof r.Pcs === "number" ? r.Pcs : parseInt(r.Pcs, 10) || 0,
     Berat: Number(

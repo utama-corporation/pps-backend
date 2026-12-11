@@ -58,6 +58,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       MAX(ISNULL(CAST(bj.HasBeenPrinted AS int), 0)) AS HasBeenPrinted,
       bj.Blok,
       bj.IdLokasi,
+      MAX(ml.KodeLokasi) AS KodeLokasi,
 
       -- 🔗 TIPE SUMBER (PACKING / INJECT / BONGKAR_SUSUN / RETUR / SORTIR_REJECT)
       CASE
@@ -98,6 +99,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       ) AS OutputNamaMesin
 
     FROM [dbo].[BarangJadi] bj
+    LEFT JOIN dbo.MstLokasi ml ON ml.Blok = bj.Blok AND ml.IdLokasi = bj.IdLokasi
 
     -- 🔹 Aggregate partial per NoBJ
     LEFT JOIN (

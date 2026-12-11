@@ -7,6 +7,18 @@ function formatBerat(value) {
   return parseFloat(parseFloat(value).toFixed(2));
 }
 
+// KodeLokasi master untuk (Blok, IdLokasi); null bila lokasi tidak tercatat.
+async function lookupKodeLokasi(request, blok, idLokasi) {
+  if (!blok || idLokasi == null) return null;
+  request.input('lokBlok', sql.VarChar, blok);
+  request.input('lokId', sql.Int, idLokasi);
+  const r = await request.query(`
+    SELECT TOP 1 KodeLokasi FROM MstLokasi
+    WHERE Blok = @lokBlok AND IdLokasi = @lokId
+  `);
+  return r.recordset?.[0]?.KodeLokasi ?? null;
+}
+
 
 async function getDetailByNomorLabel(nomorLabel) {
     const pool = await poolPromise;   // ✅ gunakan pool global
@@ -34,6 +46,7 @@ async function getDetailByNomorLabel(nomorLabel) {
             CAST(h.NoBahanBaku AS VARCHAR) + '-' + CAST(h.NoPallet AS VARCHAR) AS NomorLabel,
             jp.Jenis AS NamaJenisPlastik,
             mw.NamaWarehouse,
+            h.Blok,
             h.Keterangan,
             h.Moisture,
             h.MeltingIndex,
@@ -85,12 +98,14 @@ async function getDetailByNomorLabel(nomorLabel) {
           const date = dateResult.recordset[0]?.DateCreate;
           const lokasi = lokasiResult.recordset[0]?.IdLokasi;
     
+          const kodeLokasi = await lookupKodeLokasi(request, header.Blok, lokasi);
           return {
             ...header,
             JumlahSak: detail.JumlahSak || 0,
             TotalBerat: formatBerat(detail.TotalBerat || 0),
             ...(date && { DateCreate: formatDate(date) }),
             ...(lokasi && { IdLokasi: lokasi }),
+            ...(kodeLokasi && { KodeLokasi: kodeLokasi }),
           };
         }
       }
@@ -110,6 +125,7 @@ async function getDetailByNomorLabel(nomorLabel) {
           h.NoWashing AS NomorLabel,
           jp.Jenis AS NamaJenisPlastik,
           mw.NamaWarehouse,
+          h.Blok,
           h.DateCreate
         FROM Washing_h h
         LEFT JOIN MstJenisPlastik jp ON jp.IdJenisPlastik = h.IdJenisPlastik
@@ -136,12 +152,14 @@ async function getDetailByNomorLabel(nomorLabel) {
         const detail = detailResult.recordset[0] || {};
         const lokasi = lokasiResult.recordset[0]?.IdLokasi;
 
+        const kodeLokasi = await lookupKodeLokasi(request, header.Blok, lokasi);
         return {
           ...header,
           ...detail,
           TotalBerat: formatBerat(detail.TotalBerat),
           ...(header.DateCreate && { DateCreate: formatDate(header.DateCreate) }),
           ...(lokasi && { IdLokasi: lokasi }),
+          ...(kodeLokasi && { KodeLokasi: kodeLokasi }),
         };
       }
     }
@@ -158,6 +176,7 @@ async function getDetailByNomorLabel(nomorLabel) {
           h.NoBroker AS NomorLabel,
           jp.Jenis AS NamaJenisPlastik,
           mw.NamaWarehouse,
+          h.Blok,
           h.DateCreate
         FROM Broker_h h
         LEFT JOIN MstJenisPlastik jp ON jp.IdJenisPlastik = h.IdJenisPlastik
@@ -195,12 +214,14 @@ async function getDetailByNomorLabel(nomorLabel) {
         const detail = detailResult.recordset[0] || {};
         const lokasi = lokasiResult.recordset[0]?.IdLokasi;
     
+        const kodeLokasi = await lookupKodeLokasi(request, header.Blok, lokasi);
         return {
           ...header,
           JumlahSak: detail.JumlahSak || 0,
           TotalBerat: formatBerat(detail.TotalBerat || 0),
           ...(header.DateCreate && { DateCreate: formatDate(header.DateCreate) }),
           ...(lokasi && { IdLokasi: lokasi }),
+          ...(kodeLokasi && { KodeLokasi: kodeLokasi }),
         };
       }
     }
@@ -219,8 +240,11 @@ async function getDetailByNomorLabel(nomorLabel) {
         c.Berat,
         mw.NamaWarehouse,
         mc.NamaCrusher,
-        c.IdLokasi
+        c.Blok,
+        c.IdLokasi,
+        ml.KodeLokasi AS KodeLokasi
       FROM Crusher c
+      LEFT JOIN MstLokasi ml ON ml.Blok = c.Blok AND ml.IdLokasi = c.IdLokasi
       LEFT JOIN MstWarehouse mw ON mw.IdWarehouse = c.IdWarehouse
       LEFT JOIN MstCrusher mc ON mc.IdCrusher = c.IdCrusher
       WHERE c.NoCrusher = @noCrusher
@@ -249,8 +273,11 @@ async function getDetailByNomorLabel(nomorLabel) {
         b.Berat,
         mw.NamaWarehouse,
         mb.NamaBonggolan,
-        b.IdLokasi
+        b.Blok,
+        b.IdLokasi,
+        ml.KodeLokasi AS KodeLokasi
       FROM Bonggolan b
+      LEFT JOIN MstLokasi ml ON ml.Blok = b.Blok AND ml.IdLokasi = b.IdLokasi
       LEFT JOIN MstWarehouse mw ON mw.IdWarehouse = b.IdWarehouse
       LEFT JOIN MstBonggolan mb ON mb.IdBonggolan = b.IdBonggolan
       WHERE b.NoBonggolan = @noBonggolan
@@ -280,8 +307,11 @@ async function getDetailByNomorLabel(nomorLabel) {
           g.IsPartial,
           mw.NamaWarehouse,
           mg.NamaGilingan,
-          g.IdLokasi
+          MAX(g.Blok) AS Blok,
+          g.IdLokasi,
+          MAX(ml.KodeLokasi) AS KodeLokasi
         FROM Gilingan g
+        LEFT JOIN MstLokasi ml ON ml.Blok = g.Blok AND ml.IdLokasi = g.IdLokasi
         LEFT JOIN MstWarehouse mw ON mw.IdWarehouse = g.IdWarehouse
         LEFT JOIN MstGilingan mg ON mg.IdGilingan = g.IdGilingan
         LEFT JOIN GilinganPartial gp ON gp.NoGilingan = g.NoGilingan
@@ -293,7 +323,8 @@ async function getDetailByNomorLabel(nomorLabel) {
           g.IsPartial,
           mw.NamaWarehouse,
           mg.NamaGilingan,
-          g.IdLokasi
+          g.IdLokasi,
+          ml.KodeLokasi
       `);
     
       if (result.recordset.length > 0) {
@@ -319,6 +350,7 @@ async function getDetailByNomorLabel(nomorLabel) {
           h.NoMixer AS NomorLabel,
           jp.Jenis AS NamaMixer,
           mw.NamaWarehouse,
+          h.Blok,
           h.DateCreate
         FROM Mixer_h h
         LEFT JOIN MstMixer jp ON jp.IdMixer = h.IdMixer
@@ -356,12 +388,14 @@ async function getDetailByNomorLabel(nomorLabel) {
         const detail = detailResult.recordset[0] || {};
         const lokasi = lokasiResult.recordset[0]?.IdLokasi;
     
+        const kodeLokasi = await lookupKodeLokasi(request, header.Blok, lokasi);
         return {
           ...header,
           ...detail,
           TotalBerat: formatBerat(detail.TotalBerat),
           ...(header.DateCreate && { DateCreate: formatDate(header.DateCreate) }),
           ...(lokasi && { IdLokasi: lokasi }),
+          ...(kodeLokasi && { KodeLokasi: kodeLokasi }),
         };
       }
     }
@@ -382,8 +416,11 @@ async function getDetailByNomorLabel(nomorLabel) {
         g.IsPartial,
         mw.NamaWarehouse,
         mg.Nama,
-        g.IdLokasi
+        g.Blok,
+        g.IdLokasi,
+        ml.KodeLokasi AS KodeLokasi
       FROM FurnitureWIP g
+      LEFT JOIN MstLokasi ml ON ml.Blok = g.Blok AND ml.IdLokasi = g.IdLokasi
       LEFT JOIN MstWarehouse mw ON mw.IdWarehouse = g.IdWarehouse
       LEFT JOIN MstCabinetWIP mg ON mg.IdCabinetWIP = g.IdFurnitureWIP
       WHERE g.NoFurnitureWIP = @noFurnitureWIP
@@ -412,8 +449,11 @@ async function getDetailByNomorLabel(nomorLabel) {
                   g.Berat,
                   mw.NamaWarehouse,
                   mg.NamaBJ,
-                  g.IdLokasi
+                  g.Blok,
+                  g.IdLokasi,
+                  ml.KodeLokasi AS KodeLokasi
                 FROM BarangJadi g
+                LEFT JOIN MstLokasi ml ON ml.Blok = g.Blok AND ml.IdLokasi = g.IdLokasi
                 LEFT JOIN MstWarehouse mw ON mw.IdWarehouse = g.IdWarehouse
                 LEFT JOIN MstBarangJadi mg ON mg.IdBJ = g.IdBJ
                 WHERE g.NoBJ = @noBJ
@@ -441,8 +481,11 @@ async function getDetailByNomorLabel(nomorLabel) {
                       g.Berat,
                       mw.NamaWarehouse,
                       mg.NamaReject,
-                      g.IdLokasi
+                      g.Blok,
+                      g.IdLokasi,
+                      ml.KodeLokasi AS KodeLokasi
                     FROM RejectV2 g
+                    LEFT JOIN MstLokasi ml ON ml.Blok = g.Blok AND ml.IdLokasi = g.IdLokasi
                     LEFT JOIN MstWarehouse mw ON mw.IdWarehouse = g.IdWarehouse
                     LEFT JOIN MstReject mg ON mg.IdReject = g.IdReject
                     WHERE g.NoReject = @noReject

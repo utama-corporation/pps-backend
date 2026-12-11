@@ -44,6 +44,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       w.NamaWarehouse,
       h.Blok,                   -- dari header
       h.IdLokasi,               -- dari header
+      MAX(ml.KodeLokasi) AS KodeLokasi,
       CASE 
         WHEN h.IdStatus = 1 THEN 'PASS'
         WHEN h.IdStatus = 0 THEN 'HOLD'
@@ -77,6 +78,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       MAX(m.NamaMesin)            AS NamaMesin,         -- via BrokerProduksi_h → MstMesin
       MAX(bsob.NoBongkarSusun)    AS NoBongkarSusun    -- dari BongkarSusunOutputBroker
     FROM Broker_h h
+    LEFT JOIN dbo.MstLokasi ml ON ml.Blok = h.Blok AND ml.IdLokasi = h.IdLokasi
     INNER JOIN MstBroker mb ON mb.IdBroker = h.IdJenisPlastik
     LEFT JOIN MstWarehouse    w  ON w.IdWarehouse     = h.IdWarehouse
 

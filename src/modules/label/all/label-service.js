@@ -1059,15 +1059,37 @@ async function updateLabelLocation(
     };
   }
 
+  // KodeLokasi tujuan untuk pesan sukses (display-only); best-effort,
+  // kegagalan lookup jatuh ke gabungan Blok+IdLokasi seperti sebelumnya.
+  let kodeLokasi = null;
+  try {
+    const kodeRes = await pool
+      .request()
+      .input("lokBlok", sql.VarChar, blokNorm)
+      .input("lokId", sql.Int, idLokasiInt).query(`
+        SELECT TOP 1 KodeLokasi FROM dbo.MstLokasi
+        WHERE Blok = @lokBlok AND IdLokasi = @lokId
+      `);
+    kodeLokasi = kodeRes?.recordset?.[0]?.KodeLokasi ?? null;
+  } catch (_) {
+    kodeLokasi = null;
+  }
+  const tujuanDisplay =
+    kodeLokasi && String(kodeLokasi).trim()
+      ? String(kodeLokasi).trim()
+      : `${blokNorm}${idLokasiInt}`;
+
   return {
     success: true,
-    message: `Lokasi label ${labelCode} berhasil diupdate ke ${blokNorm}${idLokasiInt}`,
+    message: `Lokasi label ${labelCode} berhasil diupdate ke ${tujuanDisplay}`,
     updated: {
       labelCode,
       beforeBlok,
       beforeIdLokasi,
       afterBlok: blokNorm,
       afterIdLokasi: idLokasiInt,
+      kodeLokasi,
+      afterKodeLokasi: kodeLokasi,
       idUsername,
     },
   };
@@ -1116,6 +1138,8 @@ async function getLabelLocationHistory(labelCode) {
         TRY_CONVERT(int, JSON_VALUE(a.OldData, '$.IdLokasi')) AS BeforeIdLokasi,
         JSON_VALUE(a.NewData, '$.Blok') AS AfterBlok,
         TRY_CONVERT(int, JSON_VALUE(a.NewData, '$.IdLokasi')) AS AfterIdLokasi,
+        bl.KodeLokasi AS BeforeKodeLokasi,
+        al.KodeLokasi AS AfterKodeLokasi,
         --_key Blok tidak ada_ = nilai Blok TIDAK dilaporkan pada event tsb.
         -- (SQL Server: FOR JSON PATH tanpa INCLUDE_NULL_VALUES menghapus key null)
         -- Ini yang membuat entry QC lama tampak "blok dihapus" padahal tidak.
@@ -1123,6 +1147,12 @@ async function getLabelLocationHistory(labelCode) {
         CASE WHEN JSON_PATH_EXISTS(a.NewData, '$.Blok') = 1 THEN 1 ELSE 0 END AS AfterHasBlok
       FROM dbo.AuditTrail a
       LEFT JOIN dbo.MstUsername u ON u.IdUsername = TRY_CONVERT(int, a.Actor)
+      LEFT JOIN dbo.MstLokasi bl
+        ON bl.Blok = JSON_VALUE(a.OldData, '$.Blok')
+        AND bl.IdLokasi = TRY_CONVERT(int, JSON_VALUE(a.OldData, '$.IdLokasi'))
+      LEFT JOIN dbo.MstLokasi al
+        ON al.Blok = JSON_VALUE(a.NewData, '$.Blok')
+        AND al.IdLokasi = TRY_CONVERT(int, JSON_VALUE(a.NewData, '$.IdLokasi'))
       WHERE a.TableName = @TableName
         AND a.Action = 'UPDATE'
         AND JSON_VALUE(a.PK, '$.${pkField}') = @LabelCode
@@ -1153,12 +1183,17 @@ async function getLabelLocationHistory(labelCode) {
     history.push({
       eventTime: r.EventTime,
       actorId: r.Actor,
-      actorUsername: r.ActorUsername || null,
+      // Actor non-numerik (mis. fallback SQL login 'sa' saat audit context
+      // tidak ter-set) tidak punya baris di MstUsername -> pakai Actor
+      // apa adanya supaya perpindahan tetap terlihat pelakunya di UI.
+      actorUsername: r.ActorUsername || r.Actor || null,
       requestId: r.RequestId,
       beforeBlok,
       beforeIdLokasi,
+      beforeKodeLokasi: r.BeforeKodeLokasi ?? null,
       afterBlok,
       afterIdLokasi,
+      afterKodeLokasi: r.AfterKodeLokasi ?? null,
     });
   }
 

@@ -31,8 +31,10 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       ISNULL(CAST(b.HasBeenPrinted AS int), 0) AS HasBeenPrinted,
       b.Blok,
       b.IdLokasi,
+      ml.KodeLokasi AS KodeLokasi,
       d.NoPenerimaan
     FROM [dbo].[BahanPendukung] b
+    LEFT JOIN dbo.MstLokasi ml ON ml.Blok = b.Blok AND ml.IdLokasi = b.IdLokasi
     LEFT JOIN [dbo].[MstSupplier] sup ON sup.IdSupplier = b.IdSupplier
     LEFT JOIN [dbo].[MstCabinetMaterial] cm ON cm.IdCabinetMaterial = b.IdCabinetMaterial
     LEFT JOIN [dbo].[PenerimaanBahanPendukung_d] d ON d.NoBahanPendukung = b.NoBahanPendukung

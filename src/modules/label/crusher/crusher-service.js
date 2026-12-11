@@ -46,6 +46,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       w.NamaWarehouse,
       c.Blok,
       c.IdLokasi,
+      MAX(ml.KodeLokasi) AS KodeLokasi,
       c.Berat,
       CASE
         WHEN MAX(c.DateUsage) IS NULL THEN CAST(0 AS bit)
@@ -66,6 +67,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       MAX(bs.NoBongkarSusun) AS NoBongkarSusun
 
     FROM [dbo].[Crusher] c
+    LEFT JOIN dbo.MstLokasi ml ON ml.Blok = c.Blok AND ml.IdLokasi = c.IdLokasi
     LEFT JOIN [dbo].[MstCrusher] mc
       ON mc.IdCrusher = c.IdCrusher
     LEFT JOIN [dbo].[MstWarehouse] w

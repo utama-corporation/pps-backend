@@ -16,7 +16,8 @@ async function getAllLokasiAktif(idWarehouseList = null) {
       SELECT DISTINCT
         l.IdLokasi,
         l.Blok,
-        l.Enable
+        l.Enable,
+        l.KodeLokasi
       FROM MstLokasi l
       INNER JOIN MstBlok b
         ON b.Blok = l.Blok
@@ -32,8 +33,8 @@ async function getAllLokasiAktif(idWarehouseList = null) {
   } else {
     // behaviour lama: tanpa filter IdWarehouse
     query = `
-      SELECT IdLokasi, Blok, Enable
-      FROM MstLokasi 
+      SELECT IdLokasi, Blok, Enable, KodeLokasi
+      FROM MstLokasi
       WHERE Enable = 1
       ORDER BY Blok ASC;
     `;

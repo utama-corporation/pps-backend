@@ -274,13 +274,15 @@ async function getStockOpnameAcuan({
     if (search) request.input("search", sql.VarChar, `%${search}%`);
 
     // === helper untuk filter blok & lokasi ===
+    // Dikualifikasi `src.` karena query ikut JOIN MstLokasi (punya kolom
+    // Blok/IdLokasi sendiri) untuk mengambil KodeLokasi.
     const makeWhereLokasi = () => {
       if (blok && blok !== "all" && idLokasi && idLokasi !== "all") {
-        return "AND Blok = @blok AND IdLokasi = @idLokasi";
+        return "AND src.Blok = @blok AND src.IdLokasi = @idLokasi";
       } else if (blok && blok !== "all") {
-        return "AND Blok = @blok";
+        return "AND src.Blok = @blok";
       } else if (idLokasi && idLokasi !== "all") {
-        return "AND IdLokasi = @idLokasi";
+        return "AND src.IdLokasi = @idLokasi";
       }
       return "";
     };
@@ -299,9 +301,12 @@ async function getStockOpnameAcuan({
         '${labelType}' AS LabelType,
         ${fields.jmlhSak || "NULL"} AS JmlhSak,
         ${fields.berat || "NULL"} AS Berat,
-        Blok,
-        IdLokasi
+        src.Blok,
+        src.IdLokasi,
+        lk.KodeLokasi AS KodeLokasi
       FROM ${table} AS src
+      LEFT JOIN dbo.MstLokasi AS lk
+        ON lk.Blok = src.Blok AND lk.IdLokasi = src.IdLokasi
       WHERE NoSO = @noso
         ${makeWhereLokasi()}
         ${search ? `AND ${labelExpr} LIKE @search` : ""}
@@ -753,9 +758,12 @@ async function getStockOpnameHasil({
         ISNULL(so.DateTimeScan, '1900-01-01') AS DateTimeScan,
         detail.Blok,
         detail.IdLokasi,
+        lk.KodeLokasi AS KodeLokasi,
         so.Username
       FROM ${table} so
       ${joinClause}
+      LEFT JOIN dbo.MstLokasi AS lk
+        ON lk.Blok = detail.Blok AND lk.IdLokasi = detail.IdLokasi
       WHERE so.NoSO = @noso
       ${filterByUser ? "AND so.Username = @username" : ""}
       ${makeWhereLokasi()}
@@ -1018,6 +1026,7 @@ async function validateStockOpnameLabel({
       berat: data.detail?.Berat ?? null,
       blok: data.detail?.Blok ?? null,
       idLokasi: data.detail?.IdLokasi ?? null,
+      kodeLokasi: data.detail?.KodeLokasi ?? null,
       mesinInfo: data.mesinInfo || [],
     };
   };
@@ -2534,6 +2543,25 @@ CROSS APPLY (
   const detailResult = await request.query(detailQuery);
   const detailData = detailResult.recordset[0];
 
+  // KodeLokasi tampilan (MstLokasi.KodeLokasi) dari Blok/IdLokasi acuan label.
+  const kodeLokasiOf = async (blokVal, idLokasiVal) => {
+    if (blokVal == null || idLokasiVal == null) return null;
+    const r = await pool
+      .request()
+      .input("lkBlok", sql.VarChar, blokVal)
+      .input("lkId", sql.Int, Number(idLokasiVal)).query(`
+        SELECT TOP 1 KodeLokasi FROM dbo.MstLokasi
+        WHERE Blok = @lkBlok AND IdLokasi = @lkId;
+      `);
+    return r?.recordset?.[0]?.KodeLokasi ?? null;
+  };
+  if (detailData) {
+    detailData.KodeLokasi = await kodeLokasiOf(
+      detailData.Blok,
+      detailData.IdLokasi,
+    );
+  }
+
   // Ditemukan pada sumber utama
   if (detailData) {
     if (!isValidWarehouse) {
@@ -2586,7 +2614,7 @@ CROSS APPLY (
           },
           mesinInfo: isBonggolan ? mesinInfo : [],
         },
-        `Lokasi dipindahkan dari ${detailData.Blok}${detailData.IdLokasi}`,
+        `Lokasi dipindahkan dari ${detailData.KodeLokasi || `${detailData.Blok}${detailData.IdLokasi}`}`,
       );
     }
 
@@ -2640,6 +2668,10 @@ CROSS APPLY (
               : null,
           Blok: fallbackData.Blok,
           IdLokasi: fallbackData.IdLokasi,
+          KodeLokasi: await kodeLokasiOf(
+            fallbackData.Blok,
+            fallbackData.IdLokasi,
+          ),
         },
         mesinInfo: isBonggolan ? mesinInfo : [],
       },

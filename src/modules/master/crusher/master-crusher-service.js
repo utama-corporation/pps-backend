@@ -83,6 +83,8 @@ async function getLabelByIdCrusher(idCrusher) {
         c.DateCreate,
         c.Blok,
         c.IdLokasi,
+        (SELECT TOP 1 ml.KodeLokasi FROM dbo.MstLokasi ml
+          WHERE ml.Blok = c.Blok AND ml.IdLokasi = c.IdLokasi) AS KodeLokasi,
         ISNULL(c.Berat, 0) AS BeratSisa
       FROM dbo.Crusher c
       WHERE c.IdCrusher = @IdCrusher
@@ -95,7 +97,7 @@ async function getLabelByIdCrusher(idCrusher) {
     Label: r.Label,
     ...(r.DateCreate && { DateCreate: r.DateCreate }),
     ...(r.Blok && r.Blok.trim()
-      ? { Lokasi: `${r.Blok}${r.IdLokasi ?? ""}` }
+      ? { Lokasi: `${(r.KodeLokasi && String(r.KodeLokasi).trim()) || `${r.Blok}${r.IdLokasi ?? ""}`}` }
       : {}),
     BeratSisa: Number(
       (typeof r.BeratSisa === "number" ? r.BeratSisa : parseFloat(r.BeratSisa) || 0).toFixed(2),

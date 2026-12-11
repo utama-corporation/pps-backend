@@ -56,9 +56,10 @@ async function getAllMixerHeaders({
       h.Moisture, h.MaxMeltTemp, h.MinMeltTemp, h.MFI, h.Moisture2, h.Moisture3,
       h.VisualNote,
       CASE WHEN EXISTS (SELECT 1 FROM dbo.Mixer_d d3 WHERE d3.NoMixer = h.NoMixer AND d3.DateUsage IS NULL) THEN CAST(0 AS bit) ELSE CAST(1 AS bit) END AS Used,
-      ISNULL(CAST(h.HasBeenPrinted AS int), 0) AS HasBeenPrinted, h.Blok, h.IdLokasi,
+      ISNULL(CAST(h.HasBeenPrinted AS int), 0) AS HasBeenPrinted, h.Blok, h.IdLokasi, ml.KodeLokasi AS KodeLokasi,
       outInfo.OutputType, outInfo.OutputCode, outInfo.OutputNamaMesin
     FROM dbo.Mixer_h h
+    LEFT JOIN dbo.MstLokasi ml ON ml.Blok = h.Blok AND ml.IdLokasi = h.IdLokasi
     INNER JOIN dbo.MstMixer mx ON mx.IdMixer = h.IdMixer
     OUTER APPLY (
       SELECT TOP (1) src.OutputType, src.OutputCode, src.OutputNamaMesin

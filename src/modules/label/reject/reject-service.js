@@ -59,6 +59,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       MAX(ISNULL(CAST(r.HasBeenPrinted AS int), 0)) AS HasBeenPrinted,
       r.Blok,
       r.IdLokasi,
+      MAX(ml.KodeLokasi) AS KodeLokasi,
 
       ------------------------------------------------------------------
       -- NAMA JENIS REJECT
@@ -106,6 +107,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       ) AS OutputNamaMesin
 
     FROM [dbo].[RejectV2] r
+    LEFT JOIN dbo.MstLokasi ml ON ml.Blok = r.Blok AND ml.IdLokasi = r.IdLokasi
 
     ------------------------------------------------------------------
     -- MASTER JENIS REJECT

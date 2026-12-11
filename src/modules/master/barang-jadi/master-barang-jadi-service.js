@@ -118,6 +118,8 @@ async function getLabelByIdBarangJadi(idBJ) {
           bj.DateCreate,
           bj.Blok,
           bj.IdLokasi,
+          (SELECT TOP 1 ml.KodeLokasi FROM dbo.MstLokasi ml
+            WHERE ml.Blok = bj.Blok AND ml.IdLokasi = bj.IdLokasi) AS KodeLokasi,
           CASE
             WHEN bj.IsPartial = 1 THEN
               CASE
@@ -139,6 +141,7 @@ async function getLabelByIdBarangJadi(idBJ) {
         DateCreate,
         Blok,
         IdLokasi,
+        KodeLokasi,
         Pcs,
         Berat
       FROM EffectiveLabel
@@ -151,7 +154,7 @@ async function getLabelByIdBarangJadi(idBJ) {
     Label: r.Label,
     ...(r.DateCreate && { DateCreate: r.DateCreate }),
     ...(r.Blok && r.Blok.trim()
-      ? { Lokasi: `${r.Blok}${r.IdLokasi ?? ""}` }
+      ? { Lokasi: `${(r.KodeLokasi && String(r.KodeLokasi).trim()) || `${r.Blok}${r.IdLokasi ?? ""}`}` }
       : {}),
     Pcs: typeof r.Pcs === "number" ? r.Pcs : parseInt(r.Pcs, 10) || 0,
     Berat: Number(

@@ -95,6 +95,8 @@ async function getLabelByIdWashing(idWashing) {
         h.DateCreate,
         h.Blok,
         h.IdLokasi,
+        (SELECT TOP 1 ml.KodeLokasi FROM dbo.MstLokasi ml
+          WHERE ml.Blok = h.Blok AND ml.IdLokasi = h.IdLokasi) AS KodeLokasi,
         COUNT(d.NoSak) AS SakSisa,
         SUM(ISNULL(d.Berat, 0)) AS BeratSisa
       FROM dbo.Washing_h h
@@ -111,7 +113,7 @@ async function getLabelByIdWashing(idWashing) {
     Label: r.Label,
     ...(r.DateCreate && { DateCreate: r.DateCreate }),
     ...(r.Blok && r.Blok.trim()
-      ? { Lokasi: `${r.Blok}${r.IdLokasi ?? ""}` }
+      ? { Lokasi: `${(r.KodeLokasi && String(r.KodeLokasi).trim()) || `${r.Blok}${r.IdLokasi ?? ""}`}` }
       : {}),
     SakSisa: typeof r.SakSisa === "number" ? r.SakSisa : parseInt(r.SakSisa, 10) || 0,
     BeratSisa: Number(

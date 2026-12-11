@@ -116,6 +116,8 @@ exports.getLabelByIdBahanBaku = async (idBahanBaku) => {
         h.DateCreate,
         p.Blok,
         p.IdLokasi,
+        (SELECT TOP 1 ml.KodeLokasi FROM dbo.MstLokasi ml
+          WHERE ml.Blok = p.Blok AND ml.IdLokasi = p.IdLokasi) AS KodeLokasi,
         ISNULL(agg.SakSisa, 0)   AS SakSisa,
         ISNULL(agg.BeratSisa, 0) AS BeratSisa
       FROM dbo.BahanBakuPallet_h p
@@ -161,7 +163,7 @@ exports.getLabelByIdBahanBaku = async (idBahanBaku) => {
     Label: r.Label,
     ...(r.DateCreate && { DateCreate: r.DateCreate }),
     ...(r.Blok && r.Blok.trim()
-      ? { Lokasi: `${r.Blok}${r.IdLokasi ?? ""}` }
+      ? { Lokasi: `${(r.KodeLokasi && String(r.KodeLokasi).trim()) || `${r.Blok}${r.IdLokasi ?? ""}`}` }
       : {}),
     SakSisa: typeof r.SakSisa === "number" ? r.SakSisa : parseInt(r.SakSisa, 10) || 0,
     BeratSisa: Number(

@@ -39,9 +39,9 @@ describe("listMyLokasiWithLabelCount", () => {
     mQuery
       .mockResolvedValueOnce({
         recordset: [
-          { NoSO: "SO.01", Blok: "A", IdLokasi: 10, IdUsername: 7, description: "Gudang A" },
-          { NoSO: "SO.02", Blok: "A", IdLokasi: 10, IdUsername: 7, description: "Gudang A" },
-          { NoSO: "SO.02", Blok: "B", IdLokasi: 20, IdUsername: 7, description: "Gudang B" },
+          { NoSO: "SO.01", Blok: "A", IdLokasi: 10, IdUsername: 7, description: "Gudang A", kodeLokasi: "A10" },
+          { NoSO: "SO.02", Blok: "A", IdLokasi: 10, IdUsername: 7, description: "Gudang A", kodeLokasi: "A10" },
+          { NoSO: "SO.02", Blok: "B", IdLokasi: 20, IdUsername: 7, description: "Gudang B", kodeLokasi: "B20" },
         ],
       })
       .mockResolvedValueOnce({
@@ -65,9 +65,9 @@ describe("listMyLokasiWithLabelCount", () => {
     const result = await service.listMyLokasiWithLabelCount(7);
 
     expect(result).toEqual([
-      { stockOpnameNo: "SO.01", categoryCode: "washing", blok: "A", locationId: 10, description: "Gudang A", labelCount: 5, scannedCount: 2, totalWeight: 100 },
-      { stockOpnameNo: "SO.02", categoryCode: "washing", blok: "A", locationId: 10, description: "Gudang A", labelCount: 3, scannedCount: 1, totalWeight: 50 },
-      { stockOpnameNo: "SO.02", categoryCode: "washing", blok: "B", locationId: 20, description: "Gudang B", labelCount: 2, scannedCount: 0, totalWeight: 20 },
+      { stockOpnameNo: "SO.01", categoryCode: "washing", blok: "A", locationId: 10, kodeLokasi: "A10", description: "Gudang A", labelCount: 5, scannedCount: 2, totalWeight: 100 },
+      { stockOpnameNo: "SO.02", categoryCode: "washing", blok: "A", locationId: 10, kodeLokasi: "A10", description: "Gudang A", labelCount: 3, scannedCount: 1, totalWeight: 50 },
+      { stockOpnameNo: "SO.02", categoryCode: "washing", blok: "B", locationId: 20, kodeLokasi: "B20", description: "Gudang B", labelCount: 2, scannedCount: 0, totalWeight: 20 },
     ]);
   });
 
@@ -83,7 +83,7 @@ describe("listMyLokasiWithLabelCount", () => {
     mQuery
       .mockResolvedValueOnce({
         recordset: [
-          { NoSO: "SO.03", Blok: "A", IdLokasi: 1, IdUsername: 7, description: "Lokasi 1" },
+          { NoSO: "SO.03", Blok: "A", IdLokasi: 1, IdUsername: 7, description: "Lokasi 1", kodeLokasi: "A1" },
         ],
       })
       .mockResolvedValueOnce({
@@ -94,7 +94,7 @@ describe("listMyLokasiWithLabelCount", () => {
     const result = await service.listMyLokasiWithLabelCount(7);
 
     expect(result).toEqual([
-      { stockOpnameNo: "SO.03", categoryCode: "crusher", blok: "A", locationId: 1, description: "Lokasi 1", labelCount: 0, scannedCount: 0, totalWeight: 0 },
+      { stockOpnameNo: "SO.03", categoryCode: "crusher", blok: "A", locationId: 1, kodeLokasi: "A1", description: "Lokasi 1", labelCount: 0, scannedCount: 0, totalWeight: 0 },
     ]);
   });
 
@@ -110,7 +110,7 @@ describe("listMyLokasiWithLabelCount", () => {
     const result = await service.listMyLokasiWithLabelCount(7);
 
     expect(result).toEqual([
-      { stockOpnameNo: "SO.99", categoryCode: null, blok: "A", locationId: 1, description: "Lokasi 1", labelCount: 0, scannedCount: 0, totalWeight: 0 },
+      { stockOpnameNo: "SO.99", categoryCode: null, blok: "A", locationId: 1, kodeLokasi: null, description: "Lokasi 1", labelCount: 0, scannedCount: 0, totalWeight: 0 },
     ]);
   });
 });
@@ -468,7 +468,12 @@ describe("insertStockOpnameHasil", () => {
       .mockResolvedValueOnce({ recordset: [category] })
       .mockResolvedValueOnce({ recordset: [referenceRow] })
       .mockResolvedValueOnce({ recordset: [] }) // dupRes
-      .mockResolvedValueOnce({}); // INSERT
+      .mockResolvedValueOnce({}) // INSERT
+      .mockResolvedValueOnce({ recordset: [{ KodeLokasi: "A1" }] }) // referenceKodeLokasi
+      .mockResolvedValueOnce({ recordset: [{ KodeLokasi: "A1" }] }) // scannedKodeLokasi
+      .mockResolvedValueOnce({
+        recordset: [{ DateTimeScan: new Date(Date.UTC(2026, 0, 5, 10, 47, 9)) }],
+      }); // scannedAt
 
     const result = await service.insertStockOpnameHasil({
       stockOpnameNo: "SO.01",
@@ -479,7 +484,61 @@ describe("insertStockOpnameHasil", () => {
     });
 
     expect(result.labelNo).toBe("B.2601.0001");
-    expect(mQuery).toHaveBeenCalledTimes(5);
+    expect(result.referenceKodeLokasi).toBe("A1");
+    expect(result.scannedKodeLokasi).toBe("A1");
+    expect(result.scannedAt).toEqual(new Date(Date.UTC(2026, 0, 5, 10, 47, 9)));
+    expect(result.inputSource).toBe("scan"); // default client lama = scan
+    expect(mQuery).toHaveBeenCalledTimes(8);
+  });
+
+  it("rejects manual input without stockopname:manual-input permission (403, before any label lookup)", async () => {
+    mQuery
+      .mockResolvedValueOnce({ recordset: [header] })
+      .mockResolvedValueOnce({ recordset: [category] });
+
+    await expect(
+      service.insertStockOpnameHasil({
+        stockOpnameNo: "SO.01",
+        labelNo: "B.2601.0001",
+        blok: "A",
+        locationId: 1,
+        inputSource: "manual",
+        ctx: { actorId: 99, actorUsername: "budi", requestId: "req-manual-1" },
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(mQuery).toHaveBeenCalledTimes(2); // hanya resolve header + kategori
+  });
+
+  it("accepts manual input when canManualInput is granted and records inputSource", async () => {
+    mQuery
+      .mockResolvedValueOnce({ recordset: [header] })
+      .mockResolvedValueOnce({ recordset: [category] })
+      .mockResolvedValueOnce({ recordset: [referenceRow] })
+      .mockResolvedValueOnce({ recordset: [] }) // dupRes
+      .mockResolvedValueOnce({}) // INSERT (InputSource ikut ter-bind)
+      .mockResolvedValueOnce({ recordset: [{ KodeLokasi: "A1" }] }) // referenceKodeLokasi
+      .mockResolvedValueOnce({ recordset: [{ KodeLokasi: "A1" }] }) // scannedKodeLokasi
+      .mockResolvedValueOnce({
+        recordset: [{ DateTimeScan: new Date(Date.UTC(2026, 0, 5, 10, 47, 9)) }],
+      }); // scannedAt
+
+    const result = await service.insertStockOpnameHasil({
+      stockOpnameNo: "SO.01",
+      labelNo: "B.2601.0001",
+      blok: "A",
+      locationId: 1,
+      inputSource: "manual",
+      ctx: {
+        actorId: 99,
+        actorUsername: "admin",
+        requestId: "req-manual-2",
+        bypassLokasiCheck: true,
+        canManualInput: true,
+      },
+    });
+
+    expect(result.inputSource).toBe("manual");
+    expect(mQuery).toHaveBeenCalledTimes(8);
   });
 
   it("includes who and where the label was already scanned in the duplicate error message, formatted from the UTC fields mssql maps SQL Server's local DATETIME into", async () => {

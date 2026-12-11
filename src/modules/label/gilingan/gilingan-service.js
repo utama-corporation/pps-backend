@@ -58,6 +58,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
         MAX(ISNULL(CAST(g.HasBeenPrinted AS int), 0)) AS HasBeenPrinted,
         g.Blok,
         g.IdLokasi,
+        MAX(ml.KodeLokasi) AS KodeLokasi,
 
         -- 🔗 Production chain: GilinganProduksiOutput → GilinganProduksi_h → MstMesin
         MAX(gpo.NoProduksi)     AS GilinganNoProduksi,
@@ -67,6 +68,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
         MAX(bs.NoBongkarSusun)  AS NoBongkarSusun
 
       FROM [dbo].[Gilingan] g
+      LEFT JOIN dbo.MstLokasi ml ON ml.Blok = g.Blok AND ml.IdLokasi = g.IdLokasi
       LEFT JOIN [dbo].[MstGilingan] mg
              ON mg.IdGilingan = g.IdGilingan
 

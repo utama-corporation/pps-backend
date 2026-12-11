@@ -113,6 +113,8 @@ async function getLabelByIdGilingan(idGilingan) {
           g.DateCreate,
           g.Blok,
           g.IdLokasi,
+          (SELECT TOP 1 ml.KodeLokasi FROM dbo.MstLokasi ml
+            WHERE ml.Blok = g.Blok AND ml.IdLokasi = g.IdLokasi) AS KodeLokasi,
           CASE
             WHEN ISNULL(g.Berat, 0) - ISNULL(ps.TotalPartialBerat, 0) < 0 THEN 0
             ELSE ISNULL(g.Berat, 0) - ISNULL(ps.TotalPartialBerat, 0)
@@ -129,6 +131,7 @@ async function getLabelByIdGilingan(idGilingan) {
         DateCreate,
         Blok,
         IdLokasi,
+        KodeLokasi,
         Berat
       FROM EffectiveLabel
       WHERE Berat > 0
@@ -140,7 +143,7 @@ async function getLabelByIdGilingan(idGilingan) {
     Label: r.Label,
     ...(r.DateCreate && { DateCreate: r.DateCreate }),
     ...(r.Blok && r.Blok.trim()
-      ? { Lokasi: `${r.Blok}${r.IdLokasi ?? ""}` }
+      ? { Lokasi: `${(r.KodeLokasi && String(r.KodeLokasi).trim()) || `${r.Blok}${r.IdLokasi ?? ""}`}` }
       : {}),
     Berat: Number(
       (typeof r.Berat === "number" ? r.Berat : parseFloat(r.Berat) || 0).toFixed(2),

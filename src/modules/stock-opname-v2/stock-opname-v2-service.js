@@ -117,7 +117,7 @@ async function listLokasiByUser(idUsername) {
   const pool = await poolPromise;
   const result = await pool.request().input("idUsername", sql.Int, idUsername)
     .query(`
-      SELECT a.NoSO, a.Blok, a.IdLokasi, a.IdUsername, a.CreatedAt, l.Description AS description
+      SELECT a.NoSO, a.Blok, a.IdLokasi, a.IdUsername, a.CreatedAt, l.Description AS description, l.KodeLokasi AS kodeLokasi, l.IdLokasiInduk AS idLokasiInduk
       FROM [dbo].[MstUserLokasiAccess] a
       LEFT JOIN [dbo].[MstLokasi] l
         ON l.Blok = a.Blok AND l.IdLokasi = a.IdLokasi
@@ -396,7 +396,7 @@ async function getAllKategoriWithStatus({ year, month } = {}) {
       const workingRes = await pool
         .request()
         .input("stockOpnameNo", sql.VarChar, row.NoSO).query(`
-          SELECT a.Blok, a.IdLokasi, l.Description AS description,
+          SELECT a.Blok, a.IdLokasi, l.Description AS description, l.KodeLokasi AS kodeLokasi, l.IdLokasiInduk AS idLokasiInduk,
             a.IdUsername, u.Username, u.FName, u.LName
           FROM [dbo].[MstUserLokasiAccess] a
           LEFT JOIN [dbo].[MstUsername] u ON u.IdUsername = a.IdUsername
@@ -410,7 +410,8 @@ async function getAllKategoriWithStatus({ year, month } = {}) {
         const key = `${wr.Blok}${wr.IdLokasi}`;
         if (!workingLocationsMap.has(key)) {
           workingLocationsMap.set(key, {
-            lokasi: key,
+            lokasi: wr.kodeLokasi || key,
+            idLokasiInduk: wr.idLokasiInduk ?? null,
             description: wr.description ?? null,
             users: [],
           });
@@ -1316,7 +1317,13 @@ async function getStockOpnameSnapshot({
         SELECT 1 FROM dbo.${cfg.hasilTable} h WHERE ${scannedMatchSql}
       ) THEN 1 ELSE 0 END AS isScanned,
       (SELECT TOP 1 h.ScannedBlok FROM dbo.${cfg.hasilTable} h WHERE ${scannedMatchSql}) AS ScannedBlok,
-      (SELECT TOP 1 h.ScannedIdLokasi FROM dbo.${cfg.hasilTable} h WHERE ${scannedMatchSql}) AS ScannedIdLokasi
+      (SELECT TOP 1 h.ScannedIdLokasi FROM dbo.${cfg.hasilTable} h WHERE ${scannedMatchSql}) AS ScannedIdLokasi,
+      (SELECT TOP 1 lk.KodeLokasi FROM dbo.${cfg.hasilTable} h
+        INNER JOIN dbo.MstLokasi lk ON lk.Blok = h.ScannedBlok AND lk.IdLokasi = h.ScannedIdLokasi
+        WHERE ${scannedMatchSql}) AS ScannedKodeLokasi,
+      (SELECT TOP 1 h.Username FROM dbo.${cfg.hasilTable} h WHERE ${scannedMatchSql}) AS ScannedByUsername,
+      (SELECT TOP 1 h.DateTimeScan FROM dbo.${cfg.hasilTable} h WHERE ${scannedMatchSql}) AS ScannedAt,
+      (SELECT TOP 1 h.InputSource FROM dbo.${cfg.hasilTable} h WHERE ${scannedMatchSql}) AS InputSource
     FROM dbo.${cfg.snapshotTable} AS src
     WHERE src.NoSO = @stockOpnameNo ${whereType} ${whereLocation} ${whereSearch}
     ORDER BY src.${labelColumn} ASC
@@ -1447,7 +1454,7 @@ async function getAllBlok({ stockOpnameNo }) {
   const workingRes = await pool
     .request()
     .input("stockOpnameNo", sql.VarChar, no).query(`
-      SELECT a.Blok, a.IdLokasi, l.Description AS description,
+      SELECT a.Blok, a.IdLokasi, l.Description AS description, l.KodeLokasi AS kodeLokasi, l.IdLokasiInduk AS idLokasiInduk,
         a.IdUsername, u.Username, u.FName, u.LName
       FROM [dbo].[MstUserLokasiAccess] a
       LEFT JOIN [dbo].[MstUsername] u ON u.IdUsername = a.IdUsername
@@ -1465,7 +1472,8 @@ async function getAllBlok({ stockOpnameNo }) {
     const locMap = workingLocationsByBlok.get(blokKey);
     if (!locMap.has(row.IdLokasi)) {
       locMap.set(row.IdLokasi, {
-        lokasi: `${row.Blok}${row.IdLokasi}`,
+        lokasi: row.kodeLokasi || `${row.Blok}${row.IdLokasi}`,
+        idLokasiInduk: row.idLokasiInduk ?? null,
         description: row.description ?? null,
         users: [],
       });
@@ -1595,6 +1603,8 @@ async function getLocationsInBlok({ stockOpnameNo, blok }) {
       SELECT
         src.IdLokasi AS locationId,
         MAX(l.Description) AS description,
+        MAX(l.KodeLokasi) AS kodeLokasi,
+        MAX(l.IdLokasiInduk) AS idLokasiInduk,
         COUNT(*) AS labelCount,
         ${showWeight ? "ROUND(SUM(ISNULL(src.Berat, 0)), 2) AS totalWeight," : `ROUND(SUM(ISNULL(src.${pcsCol}, 0)), 0) AS totalPcs,`}
         SUM(CASE WHEN h.${cfg.labelColumns[0]} IS NOT NULL THEN 1 ELSE 0 END) AS scannedCount
@@ -1613,6 +1623,8 @@ async function getLocationsInBlok({ stockOpnameNo, blok }) {
     .filter((row) => row.locationId !== null)
     .map((row) => ({
       locationId: row.locationId,
+      kodeLokasi: row.kodeLokasi ?? null,
+      idLokasiInduk: row.idLokasiInduk ?? null,
       description: row.description ?? `Lokasi ${row.locationId}`,
       labelCount: row.labelCount,
       scannedCount: row.scannedCount,
@@ -1706,6 +1718,8 @@ async function getMyLokasiForStockOpname({
         src.Blok AS blok,
         src.IdLokasi AS locationId,
         MAX(l.Description) AS description,
+        MAX(l.KodeLokasi) AS kodeLokasi,
+        MAX(l.IdLokasiInduk) AS idLokasiInduk,
         COUNT(*) AS labelCount,
         ${showWeight ? "ROUND(SUM(ISNULL(src.Berat, 0)), 2) AS totalWeight," : `ROUND(SUM(ISNULL(src.${pcsCol}, 0)), 0) AS totalPcs,`}
         SUM(CASE WHEN h.${cfg.labelColumns[0]} IS NOT NULL THEN 1 ELSE 0 END) AS scannedCount
@@ -1736,6 +1750,8 @@ async function getMyLokasiForStockOpname({
   const data = rows.map((row) => ({
     blok: row.blok,
     locationId: row.locationId,
+    kodeLokasi: row.kodeLokasi ?? null,
+    idLokasiInduk: row.idLokasiInduk ?? null,
     description: row.description ?? `Lokasi ${row.locationId}`,
     labelCount: row.labelCount,
     scannedCount: row.scannedCount,
@@ -1838,6 +1854,7 @@ async function listMyLokasiWithLabelCount(idUsername) {
         categoryCode,
         blok: assignedRow.Blok,
         locationId: assignedRow.IdLokasi,
+        kodeLokasi: assignedRow.kodeLokasi ?? null,
         description:
           assignedRow.description ?? `Lokasi ${assignedRow.IdLokasi}`,
         labelCount: snap?.labelCount ?? 0,
@@ -1857,6 +1874,7 @@ async function insertStockOpnameHasil({
   labelNo,
   blok,
   locationId,
+  inputSource,
   ctx,
 }) {
   const pool = await poolPromise;
@@ -1868,6 +1886,18 @@ async function insertStockOpnameHasil({
   if (header.IsComplete) {
     throw conflict(
       `Stock opname ${no} sudah ditandai selesai, tidak bisa insert hasil.`,
+    );
+  }
+
+  // Input manual (ketikan, bukan scan kamera) butuh otoritas khusus —
+  // client lama yang tidak mengirim inputSource dianggap scan.
+  const inputSourceNorm =
+    String(inputSource || "scan").trim().toLowerCase() === "manual"
+      ? "manual"
+      : "scan";
+  if (inputSourceNorm === "manual" && !ctx?.canManualInput) {
+    throw forbidden(
+      "Input manual membutuhkan izin stockopname:manual-input",
     );
   }
 
@@ -1999,6 +2029,7 @@ async function insertStockOpnameHasil({
   const insertReq = bindLabel(pool.request());
   insertReq.input("weight", sql.Float, referenceRow.Berat ?? 0);
   insertReq.input("username", sql.VarChar, actorUsername);
+  insertReq.input("inputSource", sql.VarChar(10), inputSourceNorm);
   insertReq.input("scannedBlok", sql.VarChar(3), scannedBlok);
   insertReq.input("scannedLocationId", sql.Int, scannedLocationId);
   if (hasSackCount)
@@ -2021,10 +2052,35 @@ async function insertStockOpnameHasil({
 
   await insertReq.query(`
     INSERT INTO dbo.${cfg.hasilTable}
-      (NoSO, ${hasilColumnsSql}, Username, DateTimeScan, IdDiscrepancy, ScannedBlok, ScannedIdLokasi)
+      (NoSO, ${hasilColumnsSql}, Username, DateTimeScan, IdDiscrepancy, ScannedBlok, ScannedIdLokasi, InputSource)
     VALUES
-      (@stockOpnameNo, ${valuesSql}, @username, GETDATE(), NULL, @scannedBlok, @scannedLocationId);
+      (@stockOpnameNo, ${valuesSql}, @username, GETDATE(), NULL, @scannedBlok, @scannedLocationId, @inputSource);
   `);
+
+  // KodeLokasi tampilan (MstLokasi.KodeLokasi) untuk lokasi acuan & hasil scan.
+  const kodeLokasiOf = async (blokVal, idLokasiVal) => {
+    if (blokVal == null || idLokasiVal == null) return null;
+    const r = await pool
+      .request()
+      .input("lkBlok", sql.VarChar, blokVal)
+      .input("lkId", sql.Int, idLokasiVal).query(`
+        SELECT TOP 1 KodeLokasi FROM dbo.MstLokasi
+        WHERE Blok = @lkBlok AND IdLokasi = @lkId;
+      `);
+    return r?.recordset?.[0]?.KodeLokasi ?? null;
+  };
+  const [referenceKodeLokasi, scannedKodeLokasi, scannedAt] =
+    await Promise.all([
+      kodeLokasiOf(referenceRow.Blok, referenceRow.IdLokasi),
+      kodeLokasiOf(scannedBlok, scannedLocationId),
+      (async () => {
+        const r = await bindLabel(pool.request()).query(`
+          SELECT TOP 1 DateTimeScan FROM dbo.${cfg.hasilTable}
+          WHERE NoSO = @stockOpnameNo AND ${labelWhereSql};
+        `);
+        return r?.recordset?.[0]?.DateTimeScan ?? null;
+      })(),
+    ]);
 
   return {
     stockOpnameNo: no,
@@ -2040,8 +2096,12 @@ async function insertStockOpnameHasil({
       : (referenceRow.Berat ?? 0),
     referenceBlok: referenceRow.Blok ?? null,
     referenceLocationId: referenceRow.IdLokasi ?? null,
+    referenceKodeLokasi,
     scannedBlok: scannedBlok ?? UNKNOWN_BLOK_CODE,
     scannedLocationId: scannedLocationId ?? UNKNOWN_LOCATION_ID,
+    scannedKodeLokasi,
+    scannedAt,
+    inputSource: inputSourceNorm,
     isLocationMismatch,
   };
 }

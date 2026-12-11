@@ -27,6 +27,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       f.IdWarna,
       f.Blok,
       f.IdLokasi,
+      MAX(ml.KodeLokasi) AS KodeLokasi,
       CASE
         WHEN MAX(hsmap.NoProduksi) IS NOT NULL THEN 'HOTSTAMPING'
         WHEN MAX(pkmap.NoProduksi) IS NOT NULL THEN 'PASANG_KUNCI'
@@ -39,6 +40,7 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
       MAX(COALESCE(hsmap.NoProduksi, pkmap.NoProduksi, spmap.NoProduksi, injmap.NoProduksi, bsmap.NoBongkarSusun, retmap.NoRetur)) AS OutputCode,
       MAX(COALESCE(mHs.NamaMesin, mPk.NamaMesin, mSp.NamaMesin, mInj.NamaMesin, CASE WHEN bsmap.NoBongkarSusun IS NOT NULL THEN 'Bongkar Susun' END, pemb.NamaPembeli)) AS OutputNamaMesin
     FROM [dbo].[FurnitureWIP] f
+    LEFT JOIN dbo.MstLokasi ml ON ml.Blok = f.Blok AND ml.IdLokasi = f.IdLokasi
     LEFT JOIN (
       SELECT NoFurnitureWIP, SUM(ISNULL(Pcs, 0)) AS TotalPartialPcs
       FROM [dbo].[FurnitureWIPPartial]

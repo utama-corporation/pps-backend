@@ -120,6 +120,8 @@ async function getLabelByIdReject(idReject) {
           r.DateCreate,
           r.Blok,
           r.IdLokasi,
+          (SELECT TOP 1 ml.KodeLokasi FROM dbo.MstLokasi ml
+            WHERE ml.Blok = r.Blok AND ml.IdLokasi = r.IdLokasi) AS KodeLokasi,
           CASE
             WHEN ISNULL(r.Berat, 0) - ISNULL(ps.TotalPartialBerat, 0) < 0 THEN 0
             ELSE ISNULL(r.Berat, 0) - ISNULL(ps.TotalPartialBerat, 0)
@@ -136,6 +138,7 @@ async function getLabelByIdReject(idReject) {
         DateCreate,
         Blok,
         IdLokasi,
+        KodeLokasi,
         Berat
       FROM EffectiveLabel
       WHERE Berat > 0
@@ -147,7 +150,7 @@ async function getLabelByIdReject(idReject) {
     Label: r.Label,
     ...(r.DateCreate && { DateCreate: r.DateCreate }),
     ...(r.Blok && r.Blok.trim()
-      ? { Lokasi: `${r.Blok}${r.IdLokasi ?? ""}` }
+      ? { Lokasi: `${(r.KodeLokasi && String(r.KodeLokasi).trim()) || `${r.Blok}${r.IdLokasi ?? ""}`}` }
       : {}),
     Berat: Number(
       (typeof r.Berat === 'number' ? r.Berat : parseFloat(r.Berat) || 0).toFixed(2),

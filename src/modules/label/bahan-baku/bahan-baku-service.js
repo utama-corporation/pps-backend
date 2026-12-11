@@ -134,6 +134,7 @@ exports.getPalletByNoBahanBaku = async (nobahanbaku) => {
 
         p.Blok,
         p.IdLokasi,
+        ml.KodeLokasi AS KodeLokasi,
 
         -- ✅ ACTUAL (tidak peduli DateUsage & IsPartial)
         ISNULL(dAgg.SakActual, 0)   AS SakActual,
@@ -153,6 +154,7 @@ exports.getPalletByNoBahanBaku = async (nobahanbaku) => {
         AS bit) AS IsEmpty
 
       FROM dbo.BahanBakuPallet_h p
+      LEFT JOIN dbo.MstLokasi ml ON ml.Blok = p.Blok AND ml.IdLokasi = p.IdLokasi
       LEFT JOIN dbo.MstBahanBaku mbb ON mbb.IdBB = p.IdJenisPlastik
       LEFT JOIN dbo.MstJenisPlastik jp ON jp.IdJenisPlastik = p.IdJenisPlastik
       LEFT JOIN dbo.MstWarehouse w     ON w.IdWarehouse     = p.IdWarehouse
