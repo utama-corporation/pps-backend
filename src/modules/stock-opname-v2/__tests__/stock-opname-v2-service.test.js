@@ -491,25 +491,7 @@ describe("insertStockOpnameHasil", () => {
     expect(mQuery).toHaveBeenCalledTimes(8);
   });
 
-  it("rejects manual input without stockopname:manual-input permission (403, before any label lookup)", async () => {
-    mQuery
-      .mockResolvedValueOnce({ recordset: [header] })
-      .mockResolvedValueOnce({ recordset: [category] });
-
-    await expect(
-      service.insertStockOpnameHasil({
-        stockOpnameNo: "SO.01",
-        labelNo: "B.2601.0001",
-        blok: "A",
-        locationId: 1,
-        inputSource: "manual",
-        ctx: { actorId: 99, actorUsername: "budi", requestId: "req-manual-1" },
-      }),
-    ).rejects.toMatchObject({ statusCode: 403 });
-    expect(mQuery).toHaveBeenCalledTimes(2); // hanya resolve header + kategori
-  });
-
-  it("accepts manual input when canManualInput is granted and records inputSource", async () => {
+  it("accepts manual input from any user and records inputSource", async () => {
     mQuery
       .mockResolvedValueOnce({ recordset: [header] })
       .mockResolvedValueOnce({ recordset: [category] })
@@ -533,7 +515,6 @@ describe("insertStockOpnameHasil", () => {
         actorUsername: "admin",
         requestId: "req-manual-2",
         bypassLokasiCheck: true,
-        canManualInput: true,
       },
     });
 

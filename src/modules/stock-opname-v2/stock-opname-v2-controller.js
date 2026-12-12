@@ -506,9 +506,6 @@ async function insertHasilHandler(req, res) {
         bypassLokasiCheck:
           req.userPermissions?.has("*") ||
           req.userPermissions?.has("stockopname:create"),
-        canManualInput:
-          req.userPermissions?.has("*") ||
-          req.userPermissions?.has("stockopname:manual-input"),
       },
     });
 

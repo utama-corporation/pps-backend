@@ -1889,17 +1889,13 @@ async function insertStockOpnameHasil({
     );
   }
 
-  // Input manual (ketikan, bukan scan kamera) butuh otoritas khusus —
-  // client lama yang tidak mengirim inputSource dianggap scan.
+  // Input manual (ketikan, bukan scan kamera) terbuka untuk semua user;
+  // sumbernya tetap dicatat (InputSource) untuk audit. Client lama yang
+  // tidak mengirim inputSource dianggap scan.
   const inputSourceNorm =
     String(inputSource || "scan").trim().toLowerCase() === "manual"
       ? "manual"
       : "scan";
-  if (inputSourceNorm === "manual" && !ctx?.canManualInput) {
-    throw forbidden(
-      "Input manual membutuhkan izin stockopname:manual-input",
-    );
-  }
 
   const rawLabel = String(labelNo || "").trim();
   if (!rawLabel) throw badReq("labelNo wajib diisi");
