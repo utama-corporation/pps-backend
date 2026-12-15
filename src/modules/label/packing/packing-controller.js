@@ -294,8 +294,8 @@ exports.generatePdf = async (req, res) => {
     };
 
     const pdfBuffer = await generateLabelPdf(data, buildPackingLabelHtml, {
-      width: "60mm",
-      height: "40mm",
+      width: "40mm",
+      height: "30mm",
     });
 
     res.set({
