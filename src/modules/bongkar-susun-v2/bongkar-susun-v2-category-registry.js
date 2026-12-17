@@ -8,6 +8,7 @@ function detectCategory(labelCode) {
   // NoBahanBaku sehingga label output otomatis tetap AB.).
   if (code.startsWith("A.") || code.startsWith("AB.")) return "bahanBaku";
   if (code.startsWith("BA.")) return "barangJadi";
+  if (code.startsWith("BD.")) return "barangDagang";
   // BF. (reject) harus dicek SEBELUM B. supaya tidak tertelan prefix 2 huruf.
   if (code.startsWith("BF.")) return "reject";
   if (code.startsWith("B.")) return "washing";
@@ -32,6 +33,7 @@ const CREATE_METHOD_BY_CATEGORY = {
   bonggolan: "createBongkarSusunBonggolan",
   mixer: "createBongkarSusunMixer",
   reject: "createBongkarSusunReject",
+  barangDagang: "createBongkarSusunBarangDagang",
 };
 
 const LABEL_INFO_METHOD_BY_CATEGORY = {
@@ -45,6 +47,7 @@ const LABEL_INFO_METHOD_BY_CATEGORY = {
   bonggolan: "getLabelInfoBonggolan",
   mixer: "getLabelInfoMixer",
   reject: "getLabelInfoReject",
+  barangDagang: "getLabelInfoBarangDagang",
 };
 
 module.exports = {

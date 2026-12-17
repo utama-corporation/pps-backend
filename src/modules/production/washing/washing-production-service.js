@@ -1196,6 +1196,111 @@ async function deleteWashingProduksi(noProduksi, ctx) {
   }
 }
 
+/**
+ * Hitung total input & output (kg) produksi washing, lalu simpan saldo bila
+ * input > output (sisa input). Dipanggil di dalam transaksi complete. Mengembalikan
+ * { totalInput, totalOutput, beratSaldo } (beratSaldo = 0 bila tidak ada saldo).
+ */
+async function upsertSaldoTx(tx, no) {
+  // Total input per jenis (semua sumber), dan total output.
+  const res = await new sql.Request(tx).input("no", sql.VarChar(50), no).query(`
+    SELECT Kategori, ISNULL(IdJenis, 0) AS IdJenis,
+           ISNULL(MAX(NamaJenis), 'Tanpa Jenis') AS NamaJenis,
+           SUM(ISNULL(Berat, 0)) AS Berat
+    FROM (
+      SELECT 'washing' AS Kategori, wh.IdJenisPlastik AS IdJenis, m.Nama AS NamaJenis, wd.Berat AS Berat
+      FROM dbo.WashingProduksiInputWashing iw
+      JOIN dbo.Washing_d wd ON wd.NoWashing = iw.NoWashing AND wd.NoSak = iw.NoSak
+      LEFT JOIN dbo.Washing_h wh ON wh.NoWashing = iw.NoWashing
+      LEFT JOIN dbo.MstWashing m ON m.IdWashing = wh.IdJenisPlastik
+      WHERE iw.NoProduksi = @no
+
+      UNION ALL
+      SELECT 'bb', ph.IdJenisPlastik, m.Nama, ISNULL(bb.BeratAct, bb.Berat)
+      FROM dbo.WashingProduksiInput ibb
+      JOIN dbo.BahanBaku_d bb
+        ON bb.NoBahanBaku = ibb.NoBahanBaku AND bb.NoPallet = ibb.NoPallet AND bb.NoSak = ibb.NoSak
+      LEFT JOIN dbo.BahanBakuPallet_h ph ON ph.NoBahanBaku = ibb.NoBahanBaku AND ph.NoPallet = ibb.NoPallet
+      LEFT JOIN dbo.MstBahanBaku m ON m.IdBB = ph.IdJenisPlastik
+      WHERE ibb.NoProduksi = @no
+
+      UNION ALL
+      SELECT 'bb', ph.IdJenisPlastik, m.Nama, pd.Berat
+      FROM dbo.WashingProduksiInputBBPartial pm
+      JOIN dbo.BahanBakuPartial pd ON pd.NoBBPartial = pm.NoBBPartial
+      LEFT JOIN dbo.BahanBakuPallet_h ph ON ph.NoBahanBaku = pd.NoBahanBaku AND ph.NoPallet = pd.NoPallet
+      LEFT JOIN dbo.MstBahanBaku m ON m.IdBB = ph.IdJenisPlastik
+      WHERE pm.NoProduksi = @no
+
+      UNION ALL
+      SELECT 'gilingan', g.IdGilingan, m.NamaGilingan, g.Berat
+      FROM dbo.WashingProduksiInputGilingan ig
+      JOIN dbo.Gilingan g ON g.NoGilingan = ig.NoGilingan
+      LEFT JOIN dbo.MstGilingan m ON m.IdGilingan = g.IdGilingan
+      WHERE ig.NoProduksi = @no
+
+      UNION ALL
+      SELECT 'gilingan', g.IdGilingan, m.NamaGilingan, gd.Berat
+      FROM dbo.WashingProduksiInputGilinganPartial gm
+      JOIN dbo.GilinganPartial gd ON gd.NoGilinganPartial = gm.NoGilinganPartial
+      LEFT JOIN dbo.Gilingan g ON g.NoGilingan = gd.NoGilingan
+      LEFT JOIN dbo.MstGilingan m ON m.IdGilingan = g.IdGilingan
+      WHERE gm.NoProduksi = @no
+    ) x
+    GROUP BY Kategori, ISNULL(IdJenis, 0)
+    ORDER BY Berat DESC;
+
+    SELECT ISNULL(SUM(d.Berat), 0) AS TotalOutput
+    FROM dbo.WashingProduksiOutput o
+    JOIN dbo.Washing_d d ON d.NoWashing = o.NoWashing AND d.NoSak = o.NoSak
+    WHERE o.NoProduksi = @no;
+  `);
+
+  const round3 = (n) => Math.round(n * 1000) / 1000;
+  const jenis = res.recordsets?.[0] || [];
+  const totalInput = round3(jenis.reduce((a, r) => a + Number(r.Berat || 0), 0));
+  const totalOutput = Number(res.recordsets?.[1]?.[0]?.TotalOutput ?? 0);
+  const selisih = round3(totalInput - totalOutput);
+
+  // Bersihkan snapshot lama (mis. complete ulang), lalu buat baru bila ada saldo.
+  await new sql.Request(tx).input("no", sql.VarChar(50), no).query(`
+    DELETE FROM dbo.WashingSaldo WHERE NoProduksi = @no;
+  `);
+
+  if (selisih <= 0) {
+    return { totalInput, totalOutput, beratSaldo: 0 };
+  }
+
+  // Saldo dibagi proporsional per jenis input; sisa pembulatan masuk jenis terakhir.
+  let terbagi = 0;
+  for (let i = 0; i < jenis.length; i++) {
+    const r = jenis[i];
+    const porsi =
+      i === jenis.length - 1
+        ? round3(selisih - terbagi)
+        : round3((selisih * Number(r.Berat || 0)) / totalInput);
+    terbagi = round3(terbagi + porsi);
+    if (porsi <= 0) continue;
+
+    await new sql.Request(tx)
+      .input("no", sql.VarChar(50), no)
+      .input("kat", sql.VarChar(20), r.Kategori)
+      .input("idJenis", sql.Int, r.IdJenis)
+      .input("nama", sql.NVarChar(200), r.NamaJenis)
+      .input("ti", sql.Decimal(18, 3), totalInput)
+      .input("to", sql.Decimal(18, 3), totalOutput)
+      .input("saldo", sql.Decimal(18, 3), porsi).query(`
+        INSERT INTO dbo.WashingSaldo
+          (NoProduksi, Tanggal, IdMesin, Kategori, IdJenis, NamaJenis, TotalInput, TotalOutput, BeratSaldo)
+        SELECT h.NoProduksi, CAST(h.TglProduksi AS date), h.IdMesin, @kat, @idJenis, @nama, @ti, @to, @saldo
+        FROM dbo.WashingProduksi_h h
+        WHERE h.NoProduksi = @no;
+      `);
+  }
+
+  return { totalInput, totalOutput, beratSaldo: selisih };
+}
+
 async function completeWashingProduksi(noProduksi, ctx) {
   const no = String(noProduksi || "").trim();
   if (!no) throw badReq("noProduksi wajib");
@@ -1245,6 +1350,9 @@ async function completeWashingProduksi(noProduksi, ctx) {
         WHERE NoProduksi = @NoProduksi;
       `);
 
+    // Hitung saldo: sisa input (input - output) > 0 disimpan sebagai saldo untuk Proses Tenggelam.
+    const saldo = await upsertSaldoTx(tx, no);
+
     await tx.commit();
 
     const completedAt = new Date().toISOString();
@@ -1269,6 +1377,7 @@ async function completeWashingProduksi(noProduksi, ctx) {
       noProduksi: no,
       isComplete: true,
       status: "complete",
+      saldo,
     };
   } catch (error) {
     try {
@@ -1323,7 +1432,35 @@ async function uncompleteWashingProduksi(noProduksi, ctx) {
       throw conflict(`Produksi ${no} belum complete.`);
     }
 
+    // Saldo yang sudah dipakai Tenggelam tidak boleh hilang; kalau belum dipakai, hapus.
+    const usedRes = await new sql.Request(tx).input(
+      "NoProduksi",
+      sql.VarChar(50),
+      no,
+    ).query(`
+        -- Jenis yang saldonya sudah terpakai dan tidak cukup lagi bila saldo produksi ini dihapus.
+        SELECT COUNT(1) AS Cnt
+        FROM dbo.WashingSaldo s WITH (UPDLOCK, HOLDLOCK)
+        CROSS APPLY (
+          SELECT ISNULL(SUM(Berat), 0) AS Terpakai
+          FROM dbo.TenggelamProduksiInputSaldo WITH (UPDLOCK, HOLDLOCK)
+          WHERE Kategori = s.Kategori AND IdJenis = s.IdJenis
+        ) u
+        CROSS APPLY (
+          SELECT ISNULL(SUM(BeratSaldo), 0) AS SaldoLain
+          FROM dbo.WashingSaldo
+          WHERE Kategori = s.Kategori AND IdJenis = s.IdJenis AND NoProduksi <> s.NoProduksi
+        ) l
+        WHERE s.NoProduksi = @NoProduksi AND u.Terpakai > 0 AND u.Terpakai > l.SaldoLain;
+      `);
+    if ((usedRes.recordset?.[0]?.Cnt ?? 0) > 0) {
+      throw conflict(
+        `Produksi ${no} tidak bisa dibuka kuncinya: saldo sudah dipakai di Proses Tenggelam.`,
+      );
+    }
+
     await new sql.Request(tx).input("NoProduksi", sql.VarChar(50), no).query(`
+        DELETE FROM dbo.WashingSaldo WHERE NoProduksi = @NoProduksi;
         UPDATE dbo.WashingProduksi_h
         SET IsComplete = 0
         WHERE NoProduksi = @NoProduksi;
@@ -2121,6 +2258,25 @@ async function validateLabel(labelCode) {
   }
 }
 
+/**
+ * Produksi yang sudah dikunci (IsComplete = 1) tidak boleh diubah input/output-nya,
+ * supaya saldo yang sudah dihitung tidak berubah.
+ */
+async function assertNotComplete(no) {
+  const pool = await poolPromise;
+  const r = await pool
+    .request()
+    .input("no", sql.VarChar(50), no)
+    .query(
+      `SELECT TOP 1 IsComplete FROM dbo.WashingProduksi_h WITH (NOLOCK) WHERE NoProduksi = @no`,
+    );
+  if (r.recordset?.[0]?.IsComplete) {
+    throw conflict(
+      `Produksi ${no} sudah dikunci. Buka kunci dulu untuk mengubah input/output.`,
+    );
+  }
+}
+
 async function upsertInputsAndPartials(noProduksi, payload, ctx) {
   const no = String(noProduksi || "").trim();
   if (!no) throw badReq("noProduksi wajib diisi");
@@ -2137,6 +2293,8 @@ async function upsertInputsAndPartials(noProduksi, payload, ctx) {
 
   // requestId wajib string (kalau kosong, nanti di applyAuditContext dibuat fallback juga)
   const requestId = String(ctx?.requestId || "").trim();
+
+  await assertNotComplete(no);
 
   // ✅ forward ctx yang sudah dinormalisasi
   return sharedInputService.upsertInputsAndPartials(
@@ -2168,6 +2326,8 @@ async function deleteInputsAndPartials(noProduksi, payload, ctx) {
 
   const actorUsername = String(ctx?.actorUsername || "").trim() || "system";
   const requestId = String(ctx?.requestId || "").trim();
+
+  await assertNotComplete(no);
 
   // ✅ Forward to shared service
   return sharedInputService.deleteInputsAndPartials(

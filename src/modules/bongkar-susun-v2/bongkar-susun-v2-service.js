@@ -19,6 +19,7 @@ const getLabelInfoBonggolanHandler = require("./handlers/get-label-info-bonggola
 const getLabelInfoBarangJadiHandler = require("./handlers/get-label-info-barang-jadi.handler");
 const getLabelInfoMixerHandler = require("./handlers/get-label-info-mixer.handler");
 const getLabelInfoRejectHandler = require("./handlers/get-label-info-reject.handler");
+const getLabelInfoBarangDagangHandler = require("./handlers/get-label-info-barang-dagang.handler");
 
 // Daftar label input barangJadi per transaksi. Label dipakai penuh ada di
 // BongkarSusunInputBarangJadi; label dipakai partial HANYA ada di
@@ -31,6 +32,19 @@ const BS_INPUT_BARANG_JADI_LABELS_SQL = `(
   SELECT l.NoBongkarSusun, p.NoBJ
   FROM dbo.BongkarSusunInputBarangJadiPartial l
   INNER JOIN dbo.BarangJadiPartial p ON p.NoBJPartial = l.NoBJPartial
+)`;
+
+// Daftar label input barangDagang per transaksi. Label dipakai penuh ada di
+// BongkarSusunInputBarangDagang; label dipakai partial HANYA ada di
+// BongkarSusunInputBarangDagangPartial (kode partial -> NoBarangDagang lewat
+// BarangDagangPartial). Query yang butuh "semua label input" memakai gabungan ini.
+const BS_INPUT_BARANG_DAGANG_LABELS_SQL = `(
+  SELECT i.NoBongkarSusun, i.NoBarangDagang
+  FROM dbo.BongkarSusunInputBarangDagang i
+  UNION
+  SELECT l.NoBongkarSusun, p.NoBarangDagang
+  FROM dbo.BongkarSusunInputBarangDagangPartial l
+  INNER JOIN dbo.BarangDagangPartial p ON p.NoBarangDagangPartial = l.NoBarangDagangPartial
 )`;
 
 // GET label info dispatcher
@@ -64,6 +78,8 @@ exports.getLabelInfo = async (labelCode) => {
     getLabelInfoBonggolan: getLabelInfoBonggolanHandler.getLabelInfoBonggolan,
     getLabelInfoMixer: getLabelInfoMixerHandler.getLabelInfoMixer,
     getLabelInfoReject: getLabelInfoRejectHandler.getLabelInfoReject,
+    getLabelInfoBarangDagang:
+      getLabelInfoBarangDagangHandler.getLabelInfoBarangDagang,
   };
 
   const fn = handlers[method];
@@ -353,6 +369,32 @@ exports.getAll = async (page = 1, pageSize = 20, search = "") => {
           UNION ALL
 
           SELECT
+            'barangDagang' AS category,
+            (
+              SELECT COUNT(DISTINCT ibd.NoBarangDagang)
+              FROM ${BS_INPUT_BARANG_DAGANG_LABELS_SQL} ibd
+              WHERE ibd.NoBongkarSusun = h.NoBongkarSusun
+            ) AS inputLabelCount,
+            (
+              SELECT COUNT(DISTINCT obd.NoBarangDagang)
+              FROM dbo.BongkarSusunOutputBarangDagang obd
+              WHERE obd.NoBongkarSusun = h.NoBongkarSusun
+            ) AS outputLabelCount,
+            11 AS priority
+          WHERE EXISTS (
+            SELECT 1
+            FROM ${BS_INPUT_BARANG_DAGANG_LABELS_SQL} ibd
+            WHERE ibd.NoBongkarSusun = h.NoBongkarSusun
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM dbo.BongkarSusunOutputBarangDagang obd
+            WHERE obd.NoBongkarSusun = h.NoBongkarSusun
+          )
+
+          UNION ALL
+
+          SELECT
             'reject' AS category,
             (
               SELECT COUNT(DISTINCT irj.NoReject)
@@ -390,7 +432,8 @@ exports.getAll = async (page = 1, pageSize = 20, search = "") => {
             (CASE WHEN EXISTS(SELECT 1 FROM dbo.BongkarSusunInputFurnitureWIP WHERE NoBongkarSusun = h.NoBongkarSusun) OR EXISTS(SELECT 1 FROM dbo.BongkarSusunOutputFurnitureWIP WHERE NoBongkarSusun = h.NoBongkarSusun) THEN 1 ELSE 0 END) +
             (CASE WHEN EXISTS(SELECT 1 FROM ${BS_INPUT_BARANG_JADI_LABELS_SQL} ibjx WHERE ibjx.NoBongkarSusun = h.NoBongkarSusun) OR EXISTS(SELECT 1 FROM dbo.BongkarSusunOutputBarangjadi  WHERE NoBongkarSusun = h.NoBongkarSusun) THEN 1 ELSE 0 END) +
             (CASE WHEN EXISTS(SELECT 1 FROM dbo.BongkarSusunInputBonggolan  WHERE NoBongkarSusun = h.NoBongkarSusun) OR EXISTS(SELECT 1 FROM dbo.BongkarSusunOutputBonggolan   WHERE NoBongkarSusun = h.NoBongkarSusun) THEN 1 ELSE 0 END) +
-            (CASE WHEN EXISTS(SELECT 1 FROM dbo.BongkarSusunInputReject     WHERE NoBongkarSusun = h.NoBongkarSusun) OR EXISTS(SELECT 1 FROM dbo.BongkarSusunOutputReject      WHERE NoBongkarSusun = h.NoBongkarSusun) THEN 1 ELSE 0 END)
+            (CASE WHEN EXISTS(SELECT 1 FROM dbo.BongkarSusunInputReject     WHERE NoBongkarSusun = h.NoBongkarSusun) OR EXISTS(SELECT 1 FROM dbo.BongkarSusunOutputReject      WHERE NoBongkarSusun = h.NoBongkarSusun) THEN 1 ELSE 0 END) +
+            (CASE WHEN EXISTS(SELECT 1 FROM ${BS_INPUT_BARANG_DAGANG_LABELS_SQL} ibdx WHERE ibdx.NoBongkarSusun = h.NoBongkarSusun) OR EXISTS(SELECT 1 FROM dbo.BongkarSusunOutputBarangDagang WHERE NoBongkarSusun = h.NoBongkarSusun) THEN 1 ELSE 0 END)
           ) > 1 THEN CAST(0 AS bit)
           WHEN cat.category = 'bahanBaku' THEN
             CASE
@@ -775,6 +818,70 @@ bibj.NoBongkarSusun,
                   FROM dbo.BongkarSusunOutputBarangjadi obj
                   INNER JOIN dbo.Barangjadi b ON b.NoBJ = obj.NoBJ
                   WHERE obj.NoBongkarSusun = h.NoBongkarSusun
+                ), 0)
+              ) < 0.001 THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END
+          WHEN cat.category = 'barangDagang' THEN
+            CASE
+              WHEN EXISTS (
+                SELECT b.IdBarangDagang FROM ${BS_INPUT_BARANG_DAGANG_LABELS_SQL} ibd
+                INNER JOIN dbo.BarangDagang b ON b.NoBarangDagang = ibd.NoBarangDagang
+                WHERE ibd.NoBongkarSusun = h.NoBongkarSusun
+                EXCEPT
+                SELECT b.IdBarangDagang FROM dbo.BongkarSusunOutputBarangDagang obd
+                INNER JOIN dbo.BarangDagang b ON b.NoBarangDagang = obd.NoBarangDagang
+                WHERE obd.NoBongkarSusun = h.NoBongkarSusun
+              ) OR EXISTS (
+                SELECT b.IdBarangDagang FROM dbo.BongkarSusunOutputBarangDagang obd
+                INNER JOIN dbo.BarangDagang b ON b.NoBarangDagang = obd.NoBarangDagang
+                WHERE obd.NoBongkarSusun = h.NoBongkarSusun
+                EXCEPT
+                SELECT b.IdBarangDagang FROM ${BS_INPUT_BARANG_DAGANG_LABELS_SQL} ibd
+                INNER JOIN dbo.BarangDagang b ON b.NoBarangDagang = ibd.NoBarangDagang
+                WHERE ibd.NoBongkarSusun = h.NoBongkarSusun
+              ) THEN CAST(0 AS bit)
+              WHEN ABS(
+                ISNULL((
+                  SELECT SUM(
+                    -- Qty input = qty partial yang tertaut ke transaksi ini;
+                    -- label utuh sekali pakai penuh = sisa qty label.
+                    COALESCE(
+                      bsbp.UsedPartialQty,
+                      CASE
+                        WHEN b.IsPartial = 1 THEN
+                          CASE
+                            WHEN ISNULL(b.Qty, 0) - ISNULL(bp.TotalPartialQty, 0) < 0 THEN 0
+                            ELSE ISNULL(b.Qty, 0) - ISNULL(bp.TotalPartialQty, 0)
+                          END
+                        ELSE ISNULL(b.Qty, 0)
+                      END
+                    )
+                  )
+                  FROM ${BS_INPUT_BARANG_DAGANG_LABELS_SQL} ibd
+                  INNER JOIN dbo.BarangDagang b ON b.NoBarangDagang = ibd.NoBarangDagang
+                  LEFT JOIN (
+                    SELECT NoBarangDagang, SUM(ISNULL(Qty, 0)) AS TotalPartialQty
+                    FROM dbo.BarangDagangPartial
+                    GROUP BY NoBarangDagang
+                  ) bp ON bp.NoBarangDagang = b.NoBarangDagang
+                  LEFT JOIN (
+                    SELECT
+                      bibd.NoBongkarSusun,
+                      bdp.NoBarangDagang,
+                      SUM(ISNULL(bdp.Qty, 0)) AS UsedPartialQty
+                    FROM dbo.BongkarSusunInputBarangDagangPartial bibd
+                    INNER JOIN dbo.BarangDagangPartial bdp
+                      ON bdp.NoBarangDagangPartial = bibd.NoBarangDagangPartial
+                    GROUP BY bibd.NoBongkarSusun, bdp.NoBarangDagang
+                  ) bsbp
+                    ON bsbp.NoBongkarSusun = ibd.NoBongkarSusun
+                   AND bsbp.NoBarangDagang = ibd.NoBarangDagang
+                  WHERE ibd.NoBongkarSusun = h.NoBongkarSusun
+                ), 0) -
+                ISNULL((
+                  SELECT SUM(ISNULL(b.Qty, 0))
+                  FROM dbo.BongkarSusunOutputBarangDagang obd
+                  INNER JOIN dbo.BarangDagang b ON b.NoBarangDagang = obd.NoBarangDagang
+                  WHERE obd.NoBongkarSusun = h.NoBongkarSusun
                 ), 0)
               ) < 0.001 THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END
           WHEN cat.category = 'bonggolan' THEN
@@ -1288,6 +1395,74 @@ bibj.NoBongkarSusun,
       WHERE ibj.NoBongkarSusun = @NoBongkarSusun
     `);
 
+  const inputsBarangDagangRes = await pool
+    .request()
+    .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun).query(`
+      SELECT
+        ibd.NoBarangDagang    AS labelCode,
+        'barangDagang'        AS category,
+        b.IdBarangDagang      AS idJenis,
+        md.NamaBarangDagang   AS namaJenis,
+        -- Qty yang benar-benar terpakai siklus ini: qty di baris
+        -- BarangDagangPartial yang tertaut lewat BongkarSusunInputBarangDagangPartial.
+        -- Fallback "Qty - SUM(partial)" hanya untuk label utuh sekali pakai
+        -- penuh (tanpa baris link).
+        COALESCE(
+          bsbp.UsedPartialQty,
+          CASE
+            WHEN b.IsPartial = 1 THEN
+              CASE
+                WHEN ISNULL(b.Qty, 0) - ISNULL(bp.TotalPartialQty, 0) < 0 THEN 0
+                ELSE ISNULL(b.Qty, 0) - ISNULL(bp.TotalPartialQty, 0)
+              END
+            ELSE ISNULL(b.Qty, 0)
+          END
+        ) AS pcs,
+        CAST(0 AS float)      AS berat,
+        CAST(CASE WHEN bsbp.NoBarangDagangPartial IS NOT NULL THEN 1 ELSE 0 END AS bit) AS isPartial,
+        bsbp.NoBarangDagangPartial AS noPartial,
+        ISNULL(b.Qty, 0)      AS totalPcs
+      FROM ${BS_INPUT_BARANG_DAGANG_LABELS_SQL} ibd
+      INNER JOIN dbo.BarangDagang b ON b.NoBarangDagang = ibd.NoBarangDagang
+      LEFT JOIN dbo.MstBarangDagang md ON md.IdBarangDagang = b.IdBarangDagang
+      LEFT JOIN (
+        SELECT NoBarangDagang, SUM(ISNULL(Qty, 0)) AS TotalPartialQty
+        FROM dbo.BarangDagangPartial
+        GROUP BY NoBarangDagang
+      ) bp ON bp.NoBarangDagang = b.NoBarangDagang
+      LEFT JOIN (
+        SELECT
+          bibd.NoBongkarSusun,
+          bdp.NoBarangDagang,
+          MIN(bdp.NoBarangDagangPartial) AS NoBarangDagangPartial,
+          SUM(ISNULL(bdp.Qty, 0))        AS UsedPartialQty
+        FROM dbo.BongkarSusunInputBarangDagangPartial bibd
+        INNER JOIN dbo.BarangDagangPartial bdp
+          ON bdp.NoBarangDagangPartial = bibd.NoBarangDagangPartial
+        GROUP BY bibd.NoBongkarSusun, bdp.NoBarangDagang
+      ) bsbp
+        ON bsbp.NoBongkarSusun = ibd.NoBongkarSusun
+       AND bsbp.NoBarangDagang = ibd.NoBarangDagang
+      WHERE ibd.NoBongkarSusun = @NoBongkarSusun
+    `);
+
+  const outputsBarangDagangRes = await pool
+    .request()
+    .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun).query(`
+      SELECT
+        obd.NoBarangDagang    AS labelCode,
+        'barangDagang'        AS category,
+        b.IdBarangDagang      AS idJenis,
+        md.NamaBarangDagang   AS namaJenis,
+        ISNULL(b.Qty, 0)      AS pcs,
+        CAST(0 AS float)      AS berat,
+        ISNULL(CAST(b.HasBeenPrinted AS int), 0) AS printCount
+      FROM dbo.BongkarSusunOutputBarangDagang obd
+      INNER JOIN dbo.BarangDagang b ON b.NoBarangDagang = obd.NoBarangDagang
+      LEFT JOIN dbo.MstBarangDagang md ON md.IdBarangDagang = b.IdBarangDagang
+      WHERE obd.NoBongkarSusun = @NoBongkarSusun
+    `);
+
   const outputsWashingDetailRes = await pool
     .request()
     .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun).query(`
@@ -1611,6 +1786,7 @@ bibj.NoBongkarSusun,
       ...inputsGilinganRes.recordset,
       ...inputsFurnitureWipRes.recordset,
       ...inputsBarangJadiRes.recordset,
+      ...inputsBarangDagangRes.recordset,
       ...inputsRejectRes.recordset,
     ],
     outputs: [
@@ -1623,6 +1799,7 @@ bibj.NoBongkarSusun,
       ...outputsGilinganRes.recordset,
       ...outputsFurnitureWipRes.recordset,
       ...outputsBarangJadiRes.recordset,
+      ...outputsBarangDagangRes.recordset,
       ...outputsRejectRes.recordset,
     ],
   };
@@ -1639,6 +1816,7 @@ const createBarangJadiHandler = require("./handlers/create-barang-jadi.handler")
 const createBonggolanHandler = require("./handlers/create-bonggolan.handler");
 const createMixerHandler = require("./handlers/create-mixer.handler");
 const createRejectHandler = require("./handlers/create-reject.handler");
+const createBarangDagangHandler = require("./handlers/create-barang-dagang.handler");
 exports.deleteBongkarSusun = async (noBongkarSusun, ctx) => {
   const { actorId, requestId } = ctx;
   const pool = await poolPromise;
@@ -2277,6 +2455,128 @@ exports.deleteBongkarSusun = async (noBongkarSusun, ctx) => {
         );
     }
 
+    // Handle output & input barangDagang
+    const outputsBarangDagangRes = await new sql.Request(tx)
+      .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun)
+      .query(
+        `SELECT NoBarangDagang FROM dbo.BongkarSusunOutputBarangDagang WHERE NoBongkarSusun = @NoBongkarSusun`,
+      );
+
+    if (outputsBarangDagangRes.recordset.length > 0) {
+      const outBarangDagangJson = JSON.stringify(
+        outputsBarangDagangRes.recordset.map((r) => ({ code: r.NoBarangDagang })),
+      );
+
+      const usedBarangDagang = await new sql.Request(tx)
+        .input("CodesJson", sql.NVarChar(sql.MAX), outBarangDagangJson)
+        .query(`
+          SELECT TOP 1 b.NoBarangDagang
+          FROM dbo.BarangDagang b
+          WHERE b.NoBarangDagang IN (
+            SELECT j.code FROM OPENJSON(@CodesJson) WITH (code varchar(50) '$.code') AS j
+          )
+          AND (
+            b.DateUsage IS NOT NULL
+            OR EXISTS (SELECT 1 FROM dbo.BarangDagangPartial bp WHERE bp.NoBarangDagang = b.NoBarangDagang)
+            OR EXISTS (SELECT 1 FROM dbo.BongkarSusunInputBarangDagang x WHERE x.NoBarangDagang = b.NoBarangDagang)
+          )
+        `);
+      if (usedBarangDagang.recordset.length > 0)
+        throw conflict(
+          "Tidak bisa hapus: label output barangDagang sudah digunakan di proses lain",
+        );
+
+      await new sql.Request(tx)
+        .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun)
+        .query(
+          `DELETE FROM dbo.BongkarSusunOutputBarangDagang WHERE NoBongkarSusun = @NoBongkarSusun`,
+        );
+
+      await new sql.Request(tx)
+        .input("CodesJson", sql.NVarChar(sql.MAX), outBarangDagangJson)
+        .query(`
+          DELETE FROM dbo.BarangDagang
+          WHERE NoBarangDagang IN (
+            SELECT j.code FROM OPENJSON(@CodesJson) WITH (code varchar(50) '$.code') AS j
+          )
+        `);
+    }
+
+    const inputsBarangDagangRes = await new sql.Request(tx)
+      .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun)
+      .query(
+        `SELECT NoBarangDagang FROM ${BS_INPUT_BARANG_DAGANG_LABELS_SQL} x WHERE x.NoBongkarSusun = @NoBongkarSusun`,
+      );
+
+    if (inputsBarangDagangRes.recordset.length > 0) {
+      // Kode partial milik transaksi ini disalin ke memori DULU sebelum baris
+      // link dihapus (urutan delete sama dengan barangJadi / reject).
+      const linkPartialsRes = await new sql.Request(tx)
+        .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun)
+        .query(
+          `SELECT NoBarangDagangPartial FROM dbo.BongkarSusunInputBarangDagangPartial WHERE NoBongkarSusun = @NoBongkarSusun`,
+        );
+      const linkPartials = (linkPartialsRes.recordset || []).map(
+        (r) => r.NoBarangDagangPartial,
+      );
+
+      await new sql.Request(tx)
+        .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun)
+        .query(
+          `DELETE FROM dbo.BongkarSusunInputBarangDagangPartial WHERE NoBongkarSusun = @NoBongkarSusun`,
+        );
+
+      if (linkPartials.length > 0) {
+        await new sql.Request(tx)
+          .input(
+            "CodesJson",
+            sql.NVarChar(sql.MAX),
+            JSON.stringify(linkPartials.map((c) => ({ code: c }))),
+          )
+          .query(`
+            DELETE FROM dbo.BarangDagangPartial
+            WHERE NoBarangDagangPartial IN (
+              SELECT j.code FROM OPENJSON(@CodesJson) WITH (code varchar(50) '$.code') AS j
+            )
+          `);
+      }
+
+      // Label input dikembalikan ke "belum terpakai"; IsPartial diturunkan lagi
+      // bila tidak ada partial lain tersisa.
+      const inBarangDagangJson = JSON.stringify(
+        inputsBarangDagangRes.recordset.map((r) => ({ code: r.NoBarangDagang })),
+      );
+      await new sql.Request(tx)
+        .input("CodesJson", sql.NVarChar(sql.MAX), inBarangDagangJson)
+        .query(`
+          UPDATE dbo.BarangDagang SET DateUsage = NULL
+          WHERE NoBarangDagang IN (
+            SELECT j.code FROM OPENJSON(@CodesJson) WITH (code varchar(50) '$.code') AS j
+          )
+        `);
+
+      await new sql.Request(tx)
+        .input("CodesJson", sql.NVarChar(sql.MAX), inBarangDagangJson)
+        .query(`
+          UPDATE b
+          SET b.IsPartial = CAST(CASE
+                WHEN EXISTS (
+                  SELECT 1 FROM dbo.BarangDagangPartial bp
+                  WHERE bp.NoBarangDagang = b.NoBarangDagang
+                ) THEN 1 ELSE 0 END AS bit)
+          FROM dbo.BarangDagang b
+          WHERE b.NoBarangDagang IN (
+            SELECT j.code FROM OPENJSON(@CodesJson) WITH (code varchar(50) '$.code') AS j
+          )
+        `);
+
+      await new sql.Request(tx)
+        .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun)
+        .query(
+          `DELETE FROM dbo.BongkarSusunInputBarangDagang WHERE NoBongkarSusun = @NoBongkarSusun`,
+        );
+    }
+
     // Handle output & input broker
     const outputsBrokerRes = await new sql.Request(tx)
       .input("NoBongkarSusun", sql.VarChar(50), noBongkarSusun)
@@ -2528,7 +2828,7 @@ exports.createBongkarSusunByCategory = async (category, payload, ctx) => {
 
 function getSatuan(kategori) {
   const key = String(kategori || "").trim().toUpperCase();
-  if (key === "FURNITUREWIP" || key === "BARANGJADI") return "Pcs";
+  if (key === "FURNITUREWIP" || key === "BARANGJADI" || key === "BARANGDAGANG") return "Pcs";
   return "Kg";
 }
 
@@ -3125,6 +3425,64 @@ function getReportQuery() {
         ON B.NoReject = A.NoReject
     LEFT JOIN MstReject C 
         ON C.IdReject = B.IdReject
+
+    /* =========================
+       BARANG DAGANG
+    ========================= */
+    UNION ALL
+
+    SELECT
+        A.NoBongkarSusun,
+        'INPUT',
+        'BARANGDAGANG',
+        ISNULL(B.IdBarangDagang, 0),
+        C.NamaBarangDagang AS Nama,
+        CONCAT('BD|', A.NoBarangDagang),
+        NULL,
+        ISNULL(B.Qty, 0)
+    FROM BongkarSusunInputBarangDagang A
+    LEFT JOIN BarangDagang B
+        ON B.NoBarangDagang = A.NoBarangDagang
+    LEFT JOIN MstBarangDagang C
+        ON C.IdBarangDagang = B.IdBarangDagang
+    WHERE ISNULL(B.IsPartial, 0) <> 1
+
+    UNION ALL
+
+    SELECT
+        A.NoBongkarSusun,
+        'INPUT',
+        'BARANGDAGANG',
+        ISNULL(B.IdBarangDagang, 0),
+        C.NamaBarangDagang AS Nama,
+        CONCAT('BD|', E.NoBarangDagang),
+        NULL,
+        ISNULL(E.Qty, 0)
+    FROM BongkarSusunInputBarangDagangPartial A
+    INNER JOIN BarangDagangPartial E
+        ON E.NoBarangDagangPartial = A.NoBarangDagangPartial
+    INNER JOIN BarangDagang B
+        ON B.NoBarangDagang = E.NoBarangDagang
+    LEFT JOIN MstBarangDagang C
+        ON C.IdBarangDagang = B.IdBarangDagang
+    WHERE ISNULL(B.IsPartial, 0) = 1
+
+    UNION ALL
+
+    SELECT
+        A.NoBongkarSusun,
+        'OUTPUT',
+        'BARANGDAGANG',
+        ISNULL(B.IdBarangDagang, 0),
+        C.NamaBarangDagang AS Nama,
+        CONCAT('BD|', A.NoBarangDagang),
+        NULL,
+        ISNULL(B.Qty, 0)
+    FROM BongkarSusunOutputBarangDagang A
+    LEFT JOIN BarangDagang B
+        ON B.NoBarangDagang = A.NoBarangDagang
+    LEFT JOIN MstBarangDagang C
+        ON C.IdBarangDagang = B.IdBarangDagang
 )
 
 SELECT
@@ -3249,3 +3607,5 @@ exports.createBongkarSusunBonggolan =
   createBonggolanHandler.createBongkarSusunBonggolan;
 exports.createBongkarSusunMixer = createMixerHandler.createBongkarSusunMixer;
 exports.createBongkarSusunReject = createRejectHandler.createBongkarSusunReject;
+exports.createBongkarSusunBarangDagang =
+  createBarangDagangHandler.createBongkarSusunBarangDagang;

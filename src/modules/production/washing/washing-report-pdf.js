@@ -135,7 +135,13 @@ function statHtml(stat) {
   return stat ? escapeHtml(stat) : "";
 }
 
-function buildWashingReportHtml({ main, downtime, by }) {
+function buildWashingReportHtml({
+  main,
+  downtime,
+  by,
+  title = "Laporan Harian Hasil Washing Produksi",
+  hasilLabel = "Hasil Washing",
+}) {
   const inputRows = main.filter((r) => r.Tipe === "Input");
   const rejectRows = main.filter((r) => r.Tipe === "Reject");
   const bagusRows = main.filter((r) => r.Tipe === "Output");
@@ -255,7 +261,7 @@ function buildWashingReportHtml({ main, downtime, by }) {
 </head>
 <body>
   <div class="page">
-  <div class="title">Laporan Harian Hasil Washing Produksi</div>
+  <div class="title">${escapeHtml(title)}</div>
 
   <div class="meta">
     <span class="lbl">No Produksi</span><span class="sep">:</span><span class="val">${escapeHtml(noProduksi)}</span>
@@ -277,7 +283,7 @@ function buildWashingReportHtml({ main, downtime, by }) {
         </div>
       </div>
       <div class="col col-2">
-        <div class="col-head">Hasil Washing</div>
+        <div class="col-head">${escapeHtml(hasilLabel)}</div>
         <div class="col-body">
           <table>
             <colgroup><col style="width:32%" /><col style="width:21%" /><col style="width:15%" /><col style="width:17%" /><col style="width:15%" /></colgroup>
@@ -375,8 +381,8 @@ function buildWashingReportHtml({ main, downtime, by }) {
 </html>`;
 }
 
-async function renderWashingReportPdf({ main, downtime, by }) {
-  const html = buildWashingReportHtml({ main, downtime, by });
+async function renderWashingReportPdf(data) {
+  const html = buildWashingReportHtml(data);
 
   await acquirePageSlot();
   const browser = await getBrowser();

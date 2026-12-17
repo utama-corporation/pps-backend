@@ -38,6 +38,17 @@ function getConfig(kind) {
         hourStartCol: 'HourStart',
         hourEndCol: 'HourEnd',
       };
+    case 'tenggelam':
+      return {
+        mode: 'range',
+        schema: 'dbo',
+        table: 'TenggelamProduksi_h',
+        pk: 'NoProduksi',
+        dateCol: 'TglProduksi',
+        idMesinCol: 'IdMesin',
+        hourStartCol: 'HourStart',
+        hourEndCol: 'HourEnd',
+      };
     case 'gilingan':
       return {
         mode: 'range',

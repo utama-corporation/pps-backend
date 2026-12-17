@@ -1,6 +1,6 @@
 const overlapService = require('./production-overlap-service');
 
-const ALLOWED_KINDS = new Set(['broker', 'crusher', 'washing', 'gilingan', 'mixer','inject']);
+const ALLOWED_KINDS = new Set(['broker', 'crusher', 'washing', 'gilingan', 'mixer','inject','tenggelam']);
 
 function normalizeTime(t) {
   // Terima: "7:00", "07:00", "07:00:30"

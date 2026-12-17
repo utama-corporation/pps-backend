@@ -21,6 +21,61 @@ const {
 } = require("../../../core/utils/discontinue-guard");
 const { normalizeDecimalField } = require("../../../core/utils/number-utils");
 
+// Produksi yang sudah dikunci (IsComplete = 1) tidak boleh menambah/mengubah/menghapus output,
+// supaya saldo yang sudah dihitung saat Kunci tidak berubah.
+async function assertProduksiNotComplete(runner, noProduksi) {
+  const r = await new sql.Request(runner)
+    .input("no", sql.VarChar(50), noProduksi)
+    .query(
+      `SELECT TOP 1 IsComplete FROM dbo.WashingProduksi_h WITH (UPDLOCK, HOLDLOCK) WHERE NoProduksi = @no`,
+    );
+  if (r.recordset?.[0]?.IsComplete) {
+    throw conflict(
+      `Produksi ${noProduksi} sudah dikunci. Buka kunci dulu untuk mengubah output.`,
+    );
+  }
+}
+
+async function assertTenggelamNotComplete(runner, noProduksi) {
+  const r = await new sql.Request(runner)
+    .input("no", sql.VarChar(50), noProduksi)
+    .query(
+      `SELECT TOP 1 IsComplete FROM dbo.TenggelamProduksi_h WITH (UPDLOCK, HOLDLOCK) WHERE NoProduksi = @no`,
+    );
+  if (!r.recordset?.length) {
+    const e = new Error(`Produksi Tenggelam ${noProduksi} tidak ditemukan`);
+    e.statusCode = 404;
+    throw e;
+  }
+  if (r.recordset[0].IsComplete) {
+    throw conflict(
+      `Produksi ${noProduksi} sudah dikunci. Buka kunci dulu untuk mengubah output.`,
+    );
+  }
+}
+
+// Cek lewat label: kalau label ini output dari produksi yang sudah dikunci, tolak.
+async function assertLabelProduksiNotComplete(runner, noWashing) {
+  const r = await new sql.Request(runner)
+    .input("nw", sql.VarChar(50), noWashing)
+    .query(`
+      SELECT TOP 1 h.NoProduksi
+      FROM dbo.WashingProduksiOutput o WITH (NOLOCK)
+      JOIN dbo.WashingProduksi_h h WITH (UPDLOCK, HOLDLOCK) ON h.NoProduksi = o.NoProduksi
+      WHERE o.NoWashing = @nw AND h.IsComplete = 1
+      UNION ALL
+      SELECT TOP 1 h.NoProduksi
+      FROM dbo.TenggelamProduksiOutput o WITH (NOLOCK)
+      JOIN dbo.TenggelamProduksi_h h WITH (UPDLOCK, HOLDLOCK) ON h.NoProduksi = o.NoProduksi
+      WHERE o.NoWashing = @nw AND h.IsComplete = 1
+    `);
+  if (r.recordset?.length) {
+    throw conflict(
+      `Produksi ${r.recordset[0].NoProduksi} sudah dikunci. Buka kunci dulu untuk mengubah output.`,
+    );
+  }
+}
+
 // GET all header with pagination & search
 exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
   const pool = await poolPromise;
@@ -66,7 +121,8 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
 
       -- ambil NoProduksi & NamaMesin
       MAX(wpo.NoProduksi) AS NoProduksi,
-      MAX(m.NamaMesin) AS NamaMesin,
+      MAX(tpo.NoProduksi) AS NoProduksiTenggelam,
+      COALESCE(MAX(m.NamaMesin), MAX(mt.NamaMesin)) AS NamaMesin,
       -- ambil NoBongkarSusun
       MAX(bso.NoBongkarSusun) AS NoBongkarSusun
     FROM Washing_h h
@@ -78,6 +134,9 @@ exports.getAll = async ({ page, limit, search, includeUsed = false }) => {
     LEFT JOIN WashingProduksi_h wph ON wph.NoProduksi = wpo.NoProduksi
     LEFT JOIN MstMesin m ON m.IdMesin = wph.IdMesin
     LEFT JOIN BongkarSusunOutputWashing bso ON bso.NoWashing = h.NoWashing
+    LEFT JOIN TenggelamProduksiOutput tpo ON tpo.NoWashing = h.NoWashing
+    LEFT JOIN TenggelamProduksi_h tph ON tph.NoProduksi = tpo.NoProduksi
+    LEFT JOIN MstMesin mt ON mt.IdMesin = tph.IdMesin
     WHERE 1=1
       ${search ? `AND (h.NoWashing LIKE @search OR mw.Nama LIKE @search OR w.NamaWarehouse LIKE @search)` : ""}
       ${dateUsageFilter}
@@ -126,6 +185,8 @@ exports.getByNoWashing = async (NoWashing) => {
         A.NoWashing                                       AS NoWashing_Pallet,
         A.DateCreate                                      AS DateCreate_Pallet,
         CASE
+          WHEN H.NoProduksi IS NOT NULL
+            THEN ISNULL(J.NamaMesin, '')
           WHEN D.NoProduksi IS NULL
             THEN ISNULL(G.NoBongkarSusun, '')
           ELSE ISNULL(F.NamaMesin, '')
@@ -134,7 +195,7 @@ exports.getByNoWashing = async (NoWashing) => {
         COUNT(C.NoSak)                                    AS JmllhSak_Pallet,
         SUM(C.Berat)                                      AS JmllhBerat_Pallet,
         A.CreateBy,
-        E.Shift,
+        ISNULL(E.Shift, I.Shift)                          AS Shift,
         A.HasBeenPrinted
       FROM Washing_h A
       INNER JOIN MstWashing                B ON B.IdWashing     = A.IdJenisPlastik
@@ -145,11 +206,16 @@ exports.getByNoWashing = async (NoWashing) => {
       LEFT  JOIN MstMesin                  F ON F.IdMesin        = E.IdMesin
       LEFT  JOIN BongkarSusunOutputWashing G ON G.NoWashing      = A.NoWashing
                                            AND G.NoSak           = C.NoSak
+      LEFT  JOIN TenggelamProduksiOutput   H ON H.NoWashing      = A.NoWashing
+                                           AND H.NoSak           = C.NoSak
+      LEFT  JOIN TenggelamProduksi_h       I ON I.NoProduksi     = H.NoProduksi
+      LEFT  JOIN MstMesin                  J ON J.IdMesin        = I.IdMesin
       WHERE A.NoWashing = @NoWashing
         AND C.DateUsage IS NULL
       GROUP BY
         A.NoWashing, A.DateCreate, B.Nama,
         D.NoProduksi, G.NoBongkarSusun, F.NamaMesin,
+        H.NoProduksi, J.NamaMesin, I.Shift,
         A.CreateBy, E.Shift, A.HasBeenPrinted
     `);
 
@@ -259,6 +325,8 @@ exports.createWashingCascade = async (payload) => {
 
   const NoProduksi = payload?.NoProduksi?.toString().trim() || null;
   const NoBongkarSusun = payload?.NoBongkarSusun?.toString().trim() || null;
+  const NoProduksiTenggelam =
+    payload?.NoProduksiTenggelam?.toString().trim() || null;
 
   // ---- Validasi dasar
   if (!header.IdJenisPlastik) throw badReq("IdJenisPlastik wajib diisi");
@@ -272,6 +340,11 @@ exports.createWashingCascade = async (payload) => {
   const hasBongkar = !!NoBongkarSusun;
   if (hasProduksi && hasBongkar)
     throw badReq("NoProduksi dan NoBongkarSusun tidak boleh diisi bersamaan");
+  const hasTenggelam = !!NoProduksiTenggelam;
+  if (hasTenggelam && (hasProduksi || hasBongkar))
+    throw badReq(
+      "NoProduksiTenggelam tidak boleh diisi bersamaan dengan NoProduksi/NoBongkarSusun",
+    );
 
   // =====================================================
   // [AUDIT] Pakai actorId dari controller (token)
@@ -336,6 +409,9 @@ exports.createWashingCascade = async (payload) => {
         EXEC sys.sp_set_session_context @key=N'actor_id', @value=@actorId;
         EXEC sys.sp_set_session_context @key=N'request_id', @value=@rid;
       `);
+
+    if (hasProduksi) await assertProduksiNotComplete(tx, NoProduksi);
+    if (hasTenggelam) await assertTenggelamNotComplete(tx, NoProduksiTenggelam);
 
     // ===============================
     // [A] TUTUP TRANSAKSI CHECK (CREATE)
@@ -498,6 +574,19 @@ exports.createWashingCascade = async (payload) => {
 
       outputCount = detailCount;
       outputTarget = "WashingProduksiOutput";
+    } else if (hasTenggelam) {
+      await new sql.Request(tx)
+        .input("NoProduksi", sql.VarChar(50), NoProduksiTenggelam)
+        .input("NoWashing", sql.VarChar(50), header.NoWashing)
+        .input("DetailsJson", sql.NVarChar(sql.MAX), detailsJson).query(`
+          INSERT INTO dbo.TenggelamProduksiOutput (NoProduksi, NoWashing, NoSak)
+          SELECT @NoProduksi, @NoWashing, j.NoSak
+          FROM OPENJSON(@DetailsJson)
+          WITH (NoSak int '$.NoSak') AS j;
+        `);
+
+      outputCount = detailCount;
+      outputTarget = "TenggelamProduksiOutput";
     } else if (hasBongkar) {
       const insertBsoBulkSql = `
         INSERT INTO BongkarSusunOutputWashing (NoBongkarSusun, NoWashing, NoSak)
@@ -565,8 +654,11 @@ exports.updateWashingCascade = async (payload) => {
   const details = Array.isArray(payload?.details) ? payload.details : null; // null => tidak sentuh details
 
   const NoProduksi = payload?.NoProduksi?.toString().trim() || null;
+  const NoProduksiTenggelam =
+    payload?.NoProduksiTenggelam?.toString().trim() || null;
 
   const hasProduksi = !!NoProduksi;
+  const hasTenggelam = !!NoProduksiTenggelam;
 
   // =====================================================
   // [AUDIT] actorId + requestId (ID only)
@@ -694,6 +786,10 @@ exports.updateWashingCascade = async (payload) => {
     const existingDateCreate = exist.recordset[0]?.DateCreate;
     const existingDateOnly = toDateOnly(existingDateCreate);
 
+    if (hasProduksi) await assertProduksiNotComplete(tx, NoProduksi);
+    if (hasTenggelam) await assertTenggelamNotComplete(tx, NoProduksiTenggelam);
+    await assertLabelProduksiNotComplete(tx, NoWashing);
+
     // ===============================
     // [A] TUTUP TRANSAKSI CHECK (UPDATE)
     // ===============================
@@ -810,7 +906,8 @@ exports.updateWashingCascade = async (payload) => {
       await new sql.Request(tx)
         .input("NoWashing", sql.VarChar(50), NoWashing)
         .query(
-          `DELETE FROM dbo.WashingProduksiOutput WHERE NoWashing = @NoWashing`,
+          `DELETE FROM dbo.WashingProduksiOutput WHERE NoWashing = @NoWashing;
+           DELETE FROM dbo.TenggelamProduksiOutput WHERE NoWashing = @NoWashing;`,
         );
     }
 
@@ -852,17 +949,17 @@ exports.updateWashingCascade = async (payload) => {
     let outputTarget = null;
     let outputCount = 0;
 
-    const sentAnyOutputField = Object.prototype.hasOwnProperty.call(
-      payload,
-      "NoProduksi",
-    );
+    const sentAnyOutputField =
+      Object.prototype.hasOwnProperty.call(payload, "NoProduksi") ||
+      Object.prototype.hasOwnProperty.call(payload, "NoProduksiTenggelam");
 
     if (sentAnyOutputField) {
       // reset outputs (idempotent)
       await new sql.Request(tx)
         .input("NoWashing", sql.VarChar(50), NoWashing)
         .query(
-          `DELETE FROM dbo.WashingProduksiOutput WHERE NoWashing = @NoWashing`,
+          `DELETE FROM dbo.WashingProduksiOutput WHERE NoWashing = @NoWashing;
+           DELETE FROM dbo.TenggelamProduksiOutput WHERE NoWashing = @NoWashing;`,
         );
 
       // Ambil NoSak sumber:
@@ -911,6 +1008,19 @@ exports.updateWashingCascade = async (payload) => {
 
         outputCount = noSakCount;
         outputTarget = "WashingProduksiOutput";
+      } else if (hasTenggelam) {
+        await new sql.Request(tx)
+          .input("NoProduksi", sql.VarChar(50), NoProduksiTenggelam)
+          .input("NoWashing", sql.VarChar(50), NoWashing)
+          .input("NoSakJson", sql.NVarChar(sql.MAX), noSakJson).query(`
+            INSERT INTO dbo.TenggelamProduksiOutput (NoProduksi, NoWashing, NoSak)
+            SELECT @NoProduksi, @NoWashing, j.NoSak
+            FROM OPENJSON(@NoSakJson)
+            WITH (NoSak int '$.NoSak') AS j;
+          `);
+
+        outputCount = noSakCount;
+        outputTarget = "TenggelamProduksiOutput";
       }
     }
 
@@ -1009,6 +1119,8 @@ exports.deleteWashingCascade = async (payload) => {
     const existingDateCreate = headRes.recordset[0]?.DateCreate;
     const existingDateOnly = toDateOnly(existingDateCreate);
 
+    await assertLabelProduksiNotComplete(tx, NoWashing);
+
     // ===============================
     // [A] TUTUP TRANSAKSI CHECK (DELETE)
     // ===============================
@@ -1041,6 +1153,12 @@ exports.deleteWashingCascade = async (payload) => {
       .input("NoWashing", sql.VarChar(50), NoWashing)
       .query(
         `DELETE FROM dbo.WashingProduksiOutput WHERE NoWashing = @NoWashing`,
+      );
+
+    await new sql.Request(tx)
+      .input("NoWashing", sql.VarChar(50), NoWashing)
+      .query(
+        `DELETE FROM dbo.TenggelamProduksiOutput WHERE NoWashing = @NoWashing`,
       );
 
     const delBso = await new sql.Request(tx)
