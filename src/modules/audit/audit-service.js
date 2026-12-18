@@ -67,6 +67,22 @@ WHERE a.TableName IN (${tableListSQL})
 }
 
 /**
+ * Nomor "BD." dipakai dua jenis dokumen: Produksi Packing (PackingProduksi_h)
+ * dan label Barang Dagang (BarangDagang). Nomornya tidak pernah sama di kedua
+ * tabel, jadi cukup cek apakah nomor itu label barang dagang.
+ */
+async function resolveBdModule(docNo) {
+  const pool = await poolPromise;
+  const r = await pool
+    .request()
+    .input("DocumentNo", sql.VarChar(30), docNo)
+    .query(
+      "SELECT TOP (1) 1 AS ok FROM dbo.BarangDagang WHERE NoBarangDagang = @DocumentNo",
+    );
+  return r.recordset.length > 0 ? "barang_dagang" : "packing";
+}
+
+/**
  * Get document history with auto-detection from prefix
  * PRODUCE/UNPRODUCE/ADJUST only enabled for modules that explicitly opt-in via config.supportsOutputMutation === true
  */
@@ -87,6 +103,7 @@ async function getDocumentHistory({ module, documentNo }) {
 
   if (!moduleKey) {
     moduleKey = detectModuleFromPrefix(docNo);
+    if (moduleKey === "packing") moduleKey = await resolveBdModule(docNo);
     if (!moduleKey) {
       throw badReq(
         `Tidak dapat mendeteksi module dari prefix document number '${docNo}'. ` +

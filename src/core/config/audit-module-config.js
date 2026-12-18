@@ -1023,6 +1023,55 @@ const MODULE_CONFIG = {
     ],
   },
 
+  // Label barang dagang. Nomornya juga berawalan "BD." seperti Produksi
+  // Packing, jadi prefix sengaja null: audit-service memilih modul ini kalau
+  // nomornya ada di tabel BarangDagang (lihat resolveBdModule).
+  barang_dagang: {
+    prefix: null,
+    pkField: "NoBarangDagang",
+    headerTable: "BarangDagang",
+    detailTable: null,
+    outputTables: [],
+    inputTables: [],
+    headerParseFields: [
+      {
+        jsonField: "IdBarangDagang",
+        joinTable: "MstBarangDagang",
+        joinKey: "IdBarangDagang",
+        displayField: "NamaBarangDagang",
+        alias: "NamaBarangDagang",
+      },
+    ],
+    scalarFields: ["Qty", "Keterangan", "CreatedAt", "Blok", "IdLokasi"],
+  },
+
+  // Label bahan pendukung (bahan pembantu)
+  bahan_pendukung: {
+    prefix: "BP",
+    pkField: "NoBahanPendukung",
+    headerTable: "BahanPendukung",
+    detailTable: null,
+    outputTables: [],
+    inputTables: [],
+    headerParseFields: [
+      {
+        jsonField: "IdCabinetMaterial",
+        joinTable: "MstCabinetMaterial",
+        joinKey: "IdCabinetMaterial",
+        displayField: "Nama",
+        alias: "NamaBahanPendukung",
+      },
+      {
+        jsonField: "IdSupplier",
+        joinTable: "MstSupplier",
+        joinKey: "IdSupplier",
+        displayField: "NmSupplier",
+        alias: "NamaSupplier",
+      },
+    ],
+    scalarFields: ["Qty", "Keterangan", "CreatedAt", "Blok", "IdLokasi"],
+  },
+
   bongkar_susun: {
     prefix: "BG",
     pkField: "NoBongkarSusun",
