@@ -165,6 +165,19 @@ router.get(
   stockOpnameV2Controller.getLaporanPdfHandler,
 );
 
+// Label yang belum ditemukan saat opname (semua, paging) + PDF-nya.
+router.get(
+  "/stock-opname-v2/transaksi/:stockOpnameNo/belum-ditemukan/pdf",
+  verifyToken,
+  stockOpnameV2Controller.getBelumDitemukanPdfHandler,
+);
+
+router.get(
+  "/stock-opname-v2/transaksi/:stockOpnameNo/belum-ditemukan",
+  verifyToken,
+  stockOpnameV2Controller.getBelumDitemukanHandler,
+);
+
 router.get(
   "/stock-opname-v2/transaksi/:stockOpnameNo/blok",
   verifyToken,

@@ -22,7 +22,10 @@ const {
 const {
   buildStockOpnameV2ReportHtml,
 } = require("../../core/utils/pdf/templates/stock-opname-v2-pdf/stock-opname-v2-report-pdf");
-const { generatePdf: generatePdfPdfmake } = require("./report-pdfmake");
+const {
+  generatePdf: generatePdfPdfmake,
+  generateBelumDitemukanPdf,
+} = require("./report-pdfmake");
 const MAX_LOKASI_PER_USER = 2;
 const PDF_UNSCANNED_DETAIL_LIMIT = 2000;
 const PDF_MISMATCH_DETAIL_LIMIT = 300;
@@ -2749,6 +2752,99 @@ async function getLaporanStockOpnamePdf({ stockOpnameNo, versi = "stock" }) {
   return generatePdfPdfmake({ summary, scanSummary, unscannedLabels, locationMatch, versi });
 }
 
+// Filter bersama untuk daftar & PDF "Label Belum Ditemukan".
+function filterUnscanned(data, { search, blok, typeId }) {
+  const q = String(search || "").trim().toLowerCase();
+  const blokF = blok ? String(blok) : null;
+  const typeF = typeId !== undefined && typeId !== null && typeId !== "" ? Number(typeId) : null;
+  return data.filter((r) => {
+    if (blokF && String(r.blok) !== blokF) return false;
+    if (typeF !== null && Number(r.typeId) !== typeF) return false;
+    if (q) {
+      const hay = `${r.labelNo} ${r.typeName ?? ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+// Daftar label belum ditemukan (paging server-side) untuk FE.
+async function getBelumDitemukanPage({
+  stockOpnameNo,
+  page = 1,
+  pageSize = 50,
+  search,
+  blok,
+  typeId,
+}) {
+  const all = await getUnscannedLabels({ stockOpnameNo });
+  const isPcs = isPcsMetric(all.categoryCode);
+  const metricOf = (r) => Number((isPcs ? r.pcs : r.weight) ?? 0);
+
+  const blokMap = new Map();
+  const typeMap = new Map();
+  for (const r of all.data) {
+    blokMap.set(r.blok, (blokMap.get(r.blok) || 0) + 1);
+    const t = typeMap.get(r.typeId) || { typeId: r.typeId, typeName: r.typeName, count: 0 };
+    t.count += 1;
+    typeMap.set(r.typeId, t);
+  }
+  const cmp = (a, b) => String(a).localeCompare(String(b), "id", { numeric: true, sensitivity: "base" });
+
+  const filtered = filterUnscanned(all.data, { search, blok, typeId });
+  const sorted = filtered.sort(
+    (a, b) =>
+      cmp(a.blok, b.blok) ||
+      Number(a.locationId) - Number(b.locationId) ||
+      cmp(a.typeName ?? "", b.typeName ?? "") ||
+      cmp(a.labelNo, b.labelNo),
+  );
+  const size = Math.min(Math.max(Number(pageSize) || 50, 1), 200);
+  const pg = Math.max(Number(page) || 1, 1);
+  const total = sorted.length;
+  const totalMetric = sorted.reduce((s, r) => s + metricOf(r), 0);
+
+  return {
+    stockOpnameNo: all.stockOpnameNo,
+    categoryCode: all.categoryCode,
+    isPcsMetric: isPcs,
+    page: pg,
+    pageSize: size,
+    total,
+    totalPages: Math.max(Math.ceil(total / size), 1),
+    totalMetric: isPcs ? Math.round(totalMetric) : Math.round(totalMetric * 100) / 100,
+    allTotal: all.totalRecords,
+    bloks: [...blokMap.entries()]
+      .map(([b, count]) => ({ blok: b, count }))
+      .sort((a, b) => cmp(a.blok, b.blok)),
+    jenis: [...typeMap.values()].sort((a, b) => cmp(a.typeName ?? "", b.typeName ?? "")),
+    data: sorted.slice((pg - 1) * size, pg * size),
+  };
+}
+
+// PDF khusus semua label belum ditemukan, dikelompokkan per Blok/Lokasi.
+async function getBelumDitemukanPdf({ stockOpnameNo, search, blok, typeId }) {
+  const pool = await poolPromise;
+  const { no, header, categoryRow, categoryCode } = await resolveStockOpnameCategory(pool, stockOpnameNo);
+  const all = await getUnscannedLabels({ stockOpnameNo: no });
+  const rows = filterUnscanned(all.data, { search, blok, typeId });
+  const parts = [];
+  if (blok) parts.push(`Blok: ${blok === UNKNOWN_BLOK_CODE ? "Tidak diketahui" : blok}`);
+  if (typeId !== undefined && typeId !== null && typeId !== "") {
+    const hit = all.data.find((r) => Number(r.typeId) === Number(typeId));
+    parts.push(`Jenis: ${hit?.typeName ?? typeId}`);
+  }
+  if (search) parts.push(`Cari: ${search}`);
+  return generateBelumDitemukanPdf({
+    no,
+    categoryName: categoryRow?.NamaKategori || categoryCode,
+    tanggal: header.Tanggal,
+    isPcsMetric: isPcsMetric(categoryCode),
+    rows,
+    filterText: parts.join(", "),
+  });
+}
+
 async function deleteStockOpname({ stockOpnameNo, ctx }) {
   const no = String(stockOpnameNo || "").trim();
   if (!no) throw badReq("stockOpnameNo wajib diisi");
@@ -2866,6 +2962,8 @@ module.exports = {
   deleteStockOpnameHasil,
   getScanUserSummary,
   getUnscannedLabels,
+  getBelumDitemukanPage,
+  getBelumDitemukanPdf,
   getLocationMatchReport,
   getLaporanStockOpnameHtml,
   getLaporanStockOpnamePdf,

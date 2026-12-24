@@ -612,6 +612,55 @@ async function getScanUserSummaryHandler(req, res) {
   }
 }
 
+async function getBelumDitemukanHandler(req, res) {
+  try {
+    const { stockOpnameNo } = req.params;
+    const { page, pageSize, search, blok, typeId } = req.query;
+    const data = await stockOpnameV2Service.getBelumDitemukanPage({
+      stockOpnameNo,
+      page,
+      pageSize,
+      search,
+      blok,
+      typeId,
+    });
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error("Error getBelumDitemukan (stock-opname-v2):", error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+      code: error.code,
+    });
+  }
+}
+
+async function getBelumDitemukanPdfHandler(req, res) {
+  const { stockOpnameNo } = req.params;
+  try {
+    const { search, blok, typeId } = req.query;
+    const pdfBuffer = await stockOpnameV2Service.getBelumDitemukanPdf({
+      stockOpnameNo,
+      search,
+      blok,
+      typeId,
+    });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="Belum-Ditemukan-${stockOpnameNo}.pdf"`,
+    );
+    return res.send(Buffer.from(pdfBuffer));
+  } catch (error) {
+    console.error("Error generating PDF belum ditemukan (stock-opname-v2):", error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+      code: error.code,
+    });
+  }
+}
+
 async function getLaporanPdfHandler(req, res) {
   const { stockOpnameNo } = req.params;
 
@@ -932,6 +981,8 @@ module.exports = {
   deleteHasilHandler,
   getScanUserSummaryHandler,
   getLaporanPdfHandler,
+  getBelumDitemukanHandler,
+  getBelumDitemukanPdfHandler,
   listBlokHandler,
   getLocationsHandler,
   getMyLokasiHandler,

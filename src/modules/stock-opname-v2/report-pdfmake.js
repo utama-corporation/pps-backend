@@ -459,4 +459,102 @@ async function generatePdf({ summary, scanSummary, unscannedLabels, locationMatc
   return Buffer.from(buffer);
 }
 
-module.exports = { generatePdf, buildReportDoc };
+// Laporan khusus "Label Belum Ditemukan" — SEMUA label (tanpa batas baris),
+// dikelompokkan per Blok + Lokasi, lalu diurutkan per Jenis & No. Label.
+function buildBelumDitemukanDoc({ no, categoryName, tanggal, isPcsMetric, rows, filterText }) {
+  const dig = isPcsMetric ? 0 : 2;
+  const unitH = isPcsMetric ? "Pcs" : "Berat (kg)";
+  const metricOf = (r) => Number((isPcsMetric ? r.pcs : r.weight) ?? 0);
+  const cmp = (a, b) => String(a ?? "").localeCompare(String(b ?? ""), "id", { numeric: true, sensitivity: "base" });
+
+  // Urutan & kolom sama dengan dialog "Label Belum Ditemukan" di web.
+  const sorted = [...rows].sort(
+    (x, y) =>
+      cmp(x.blok, y.blok) ||
+      Number(x.locationId) - Number(y.locationId) ||
+      cmp(x.typeName, y.typeName) ||
+      cmp(x.labelNo, y.labelNo),
+  );
+  const grandTotal = sorted.reduce((sum, r) => sum + metricOf(r), 0);
+  const unitText = isPcsMetric ? "pcs" : "kg";
+  const content = [];
+  content.push({ text: `Label Belum Ditemukan — ${no}`, style: "title" });
+  content.push({
+    text: `Kategori: ${categoryName} | Tanggal Mulai: ${fmtDate(tanggal)} | Dibuat: ${fmtDate(new Date())}${filterText ? ` | ${filterText}` : ""}`,
+    style: "subtitle",
+  });
+  content.push({
+    text: `${fmtNum(sorted.length)} label · ${fmtNum(grandTotal, dig)} ${unitText}`,
+    style: "callout",
+    bold: true,
+    color: "#b91c1c",
+  });
+
+  if (sorted.length === 0) {
+    content.push({ text: "Tidak ada label yang belum ditemukan.", style: "callout" });
+  } else {
+    content.push({
+      table: {
+        headerRows: 1,
+        dontBreakRows: true,
+        widths: [32, 62, 62, "*", 44],
+        body: [
+          [
+            { text: "LOKASI", style: "hdrCell" },
+            { text: "NO. LABEL", style: "hdrCell" },
+            { text: "TANGGAL", style: "hdrCell" },
+            { text: "JENIS", style: "hdrCell" },
+            { text: unitH.toUpperCase(), style: "hdrCellR" },
+          ],
+          ...sorted.map((r) => [
+            { text: r.blok === "TIDAK_DIKETAHUI" ? "-" : locLabel(r.blok, r.locationId), style: "cell", bold: true },
+            { text: r.labelNo || "", style: "cell" },
+            { text: fmtDate(r.labelDate), style: "cell", color: "#6b7280" },
+            { text: r.typeName || "-", style: "cell" },
+            { text: fmtNum(metricOf(r), dig), style: "cellR", bold: true },
+          ]),
+          [
+            { text: "TOTAL", style: "cell", bold: true },
+            { text: "", style: "cell" },
+            { text: "", style: "cell" },
+            { text: "", style: "cell" },
+            { text: fmtNum(grandTotal, dig), style: "cellR", bold: true },
+          ],
+        ],
+      },
+      layout: {
+        hLineColor: () => "#e2e6ea",
+        vLineWidth: () => 0,
+        hLineWidth: (i) => (i === 0 ? 0 : 0.5),
+        paddingTop: () => 2,
+        paddingBottom: () => 2,
+        paddingLeft: () => 4,
+        paddingRight: () => 4,
+      },
+    });
+  }
+
+  return {
+    content,
+    styles,
+    pageSize: "A4",
+    pageMargins: [20, 40, 20, 50],
+    defaultStyle: { fontSize: 9 },
+    info: { title: `Label Belum Ditemukan ${no}` },
+    footer: (currentPage, pageCount) => ({
+      text: `Halaman ${currentPage} dari ${pageCount}`,
+      alignment: "center",
+      fontSize: 7,
+      color: "#94a3b8",
+      margin: [0, 10, 0, 0],
+    }),
+  };
+}
+
+async function generateBelumDitemukanPdf(args) {
+  const pdfDoc = pdfMake.createPdf(buildBelumDitemukanDoc(args));
+  const buffer = await pdfDoc.getBuffer();
+  return Buffer.from(buffer);
+}
+
+module.exports = { generatePdf, buildReportDoc, generateBelumDitemukanPdf };
